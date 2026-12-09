@@ -698,7 +698,7 @@ class _MembersScreenState extends State<MembersScreen> {
   final String endpoint = '$apiBaseUrl/members.php';
   final List<Map<String, dynamic>> members = [];
   bool isLoading = true;
-  bool isCreating = false;
+  bool isBusy = false;
   String? loadError;
 
   @override
@@ -715,13 +715,17 @@ class _MembersScreenState extends State<MembersScreen> {
     return Map<String, dynamic>.from(decoded);
   }
 
+  bool _isActive(Map<String, dynamic> member) {
+    final value = member['is_active'].toString();
+    return value == '1' || value.toLowerCase() == 'true';
+  }
+
   Future<void> _loadMembers() async {
-    if (mounted) {
-      setState(() {
-        isLoading = true;
-        loadError = null;
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      isLoading = true;
+      loadError = null;
+    });
 
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
@@ -730,7 +734,10 @@ class _MembersScreenState extends State<MembersScreen> {
       final request = await client.getUrl(Uri.parse(endpoint)).timeout(
             const Duration(seconds: 20),
           );
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${widget.token}');
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${widget.token}',
+      );
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
 
       final response = await request.close().timeout(
@@ -790,119 +797,340 @@ class _MembersScreenState extends State<MembersScreen> {
     }
   }
 
+  Future<void> _sendMemberAction(Map<String, dynamic> payload) async {
+    if (isBusy) return;
+    setState(() => isBusy = true);
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client.postUrl(Uri.parse(endpoint)).timeout(
+            const Duration(seconds: 20),
+          );
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${widget.token}',
+      );
+      request.write(jsonEncode(payload));
+
+      final response = await request.close().timeout(
+            const Duration(seconds: 20),
+          );
+      final body = await utf8.decoder.bind(response).join();
+      final data = _decodeResponse(body);
+
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          data['success'] == true) {
+        if (!mounted) return;
+        _showMemberMessage(
+          data['message']?.toString() ?? 'عملیات با موفقیت انجام شد.',
+        );
+        await _loadMembers();
+      } else {
+        throw Exception(
+          data['message']?.toString() ?? 'انجام عملیات ناموفق بود.',
+        );
+      }
+    } on TimeoutException {
+      if (mounted) _showMemberMessage('زمان اتصال به سرور تمام شد.');
+    } on SocketException {
+      if (mounted) _showMemberMessage('اتصال اینترنت را بررسی کنید.');
+    } on FormatException {
+      if (mounted) _showMemberMessage('پاسخ سرور قابل خواندن نیست.');
+    } catch (e) {
+      if (mounted) {
+        _showMemberMessage(e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => isBusy = false);
+    }
+  }
+
   Future<void> _showCreateMemberDialog() async {
     final formKey = GlobalKey<FormState>();
     final nameController = TextEditingController();
     final usernameController = TextEditingController();
     final passwordController = TextEditingController();
+    bool obscurePassword = true;
 
-    final result = await showDialog<Map<String, String>>(
+    final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      barrierDismissible: !isCreating,
-      builder: (dialogContext) {
-        bool obscurePassword = true;
-        return StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            backgroundColor: panel,
-            title: const Text(
-              'افزودن عضو جدید',
-              style: TextStyle(color: gold, fontWeight: FontWeight.bold),
-            ),
-            content: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _memberInput(
-                      controller: nameController,
-                      label: 'نام و نام خانوادگی',
-                      validator: (value) =>
-                          value == null || value.trim().isEmpty
-                              ? 'نام عضو را وارد کنید'
-                              : null,
-                    ),
-                    const SizedBox(height: 12),
-                    _memberInput(
-                      controller: usernameController,
-                      label: 'نام کاربری',
-                      validator: (value) {
-                        final text = (value ?? '').trim();
-                        if (text.length < 3) return 'حداقل ۳ کاراکتر وارد کنید';
-                        if (RegExp(r'\s').hasMatch(text)) {
-                          return 'نام کاربری نباید فاصله داشته باشد';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: passwordController,
-                      obscureText: obscurePassword,
-                      textDirection: TextDirection.ltr,
-                      decoration: InputDecoration(
-                        labelText: 'رمز عبور (حداقل ۱۲ کاراکتر)',
-                        labelStyle: const TextStyle(color: Colors.white70),
-                        suffixIcon: IconButton(
-                          onPressed: () => setDialogState(
-                            () => obscurePassword = !obscurePassword,
-                          ),
-                          icon: Icon(
-                            obscurePassword ? Icons.visibility : Icons.visibility_off,
-                            color: gold,
-                          ),
+      barrierDismissible: !isBusy,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: panel,
+          title: const Text(
+            'افزودن عضو جدید',
+            style: TextStyle(color: gold, fontWeight: FontWeight.bold),
+          ),
+          content: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _memberInput(
+                    controller: nameController,
+                    label: 'نام و نام خانوادگی',
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'نام عضو را وارد کنید'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  _memberInput(
+                    controller: usernameController,
+                    label: 'نام کاربری',
+                    textDirection: TextDirection.ltr,
+                    validator: _validateUsername,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: passwordController,
+                    obscureText: obscurePassword,
+                    textDirection: TextDirection.ltr,
+                    decoration: _memberDecoration('رمز عبور (حداقل ۱۲ کاراکتر)').copyWith(
+                      suffixIcon: IconButton(
+                        onPressed: () => setDialogState(
+                          () => obscurePassword = !obscurePassword,
                         ),
-                        enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: gold.withOpacity(0.55)),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderSide: const BorderSide(color: gold, width: 1.5),
-                          borderRadius: BorderRadius.circular(12),
+                        icon: Icon(
+                          obscurePassword ? Icons.visibility : Icons.visibility_off,
+                          color: gold,
                         ),
                       ),
-                      validator: (value) =>
-                          (value ?? '').length < 12
-                              ? 'رمز باید حداقل ۱۲ کاراکتر باشد'
-                              : null,
                     ),
-                  ],
-                ),
+                    validator: (value) => (value ?? '').length < 12
+                        ? 'رمز باید حداقل ۱۲ کاراکتر باشد'
+                        : null,
+                  ),
+                ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('انصراف', style: TextStyle(color: Colors.white70)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: gold,
-                  foregroundColor: Colors.black,
-                ),
-                onPressed: () {
-                  if (!formKey.currentState!.validate()) return;
-                  Navigator.pop(dialogContext, {
-                    'full_name': nameController.text.trim(),
-                    'username': usernameController.text.trim(),
-                    'password': passwordController.text,
-                  });
-                },
-                child: const Text('ساخت حساب'),
-              ),
-            ],
           ),
-        );
-      },
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('انصراف', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: gold,
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () {
+                if (!formKey.currentState!.validate()) return;
+                Navigator.pop(dialogContext, {
+                  'action': 'create',
+                  'full_name': nameController.text.trim(),
+                  'username': usernameController.text.trim(),
+                  'password': passwordController.text,
+                });
+              },
+              child: const Text('ساخت حساب'),
+            ),
+          ],
+        ),
+      ),
     );
 
     nameController.dispose();
     usernameController.dispose();
     passwordController.dispose();
 
-    if (result != null) {
-      await _createMember(result);
+    if (result != null) await _sendMemberAction(result);
+  }
+
+  Future<void> _showEditMemberDialog(Map<String, dynamic> member) async {
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController(
+      text: member['full_name']?.toString() ?? '',
+    );
+    final usernameController = TextEditingController(
+      text: member['username']?.toString() ?? '',
+    );
+    final id = int.tryParse(member['id'].toString());
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text(
+          'ویرایش اطلاعات عضو',
+          style: TextStyle(color: gold, fontWeight: FontWeight.bold),
+        ),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _memberInput(
+                controller: nameController,
+                label: 'نام و نام خانوادگی',
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'نام عضو را وارد کنید'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              _memberInput(
+                controller: usernameController,
+                label: 'نام کاربری',
+                textDirection: TextDirection.ltr,
+                validator: _validateUsername,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('انصراف', style: TextStyle(color: Colors.white70)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: gold,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
+              if (!formKey.currentState!.validate() || id == null) return;
+              Navigator.pop(dialogContext, {
+                'action': 'update',
+                'id': id,
+                'full_name': nameController.text.trim(),
+                'username': usernameController.text.trim(),
+              });
+            },
+            child: const Text('ذخیره تغییرات'),
+          ),
+        ],
+      ),
+    );
+
+    nameController.dispose();
+    usernameController.dispose();
+    if (result != null) await _sendMemberAction(result);
+  }
+
+  Future<void> _showPasswordDialog(Map<String, dynamic> member) async {
+    final formKey = GlobalKey<FormState>();
+    final passwordController = TextEditingController();
+    bool obscurePassword = true;
+    final id = int.tryParse(member['id'].toString());
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: panel,
+          title: const Text(
+            'تغییر رمز عبور عضو',
+            style: TextStyle(color: gold, fontWeight: FontWeight.bold),
+          ),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              controller: passwordController,
+              obscureText: obscurePassword,
+              textDirection: TextDirection.ltr,
+              decoration: _memberDecoration('رمز جدید (حداقل ۱۲ کاراکتر)').copyWith(
+                suffixIcon: IconButton(
+                  onPressed: () => setDialogState(
+                    () => obscurePassword = !obscurePassword,
+                  ),
+                  icon: Icon(
+                    obscurePassword ? Icons.visibility : Icons.visibility_off,
+                    color: gold,
+                  ),
+                ),
+              ),
+              validator: (value) => (value ?? '').length < 12
+                  ? 'رمز باید حداقل ۱۲ کاراکتر باشد'
+                  : null,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('انصراف', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: gold,
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () {
+                if (!formKey.currentState!.validate() || id == null) return;
+                Navigator.pop(dialogContext, {
+                  'action': 'reset_password',
+                  'id': id,
+                  'password': passwordController.text,
+                });
+              },
+              child: const Text('ثبت رمز جدید'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    passwordController.dispose();
+    if (result != null) await _sendMemberAction(result);
+  }
+
+  Future<void> _confirmDeleteMember(Map<String, dynamic> member) async {
+    final id = int.tryParse(member['id'].toString());
+    if (id == null) return;
+    final name = member['full_name']?.toString() ?? 'این عضو';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text(
+          'حذف عضو',
+          style: TextStyle(color: gold, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          'حساب «$name» حذف شود؟ اگر برای این عضو رزرو ثبت شده باشد، برای حفظ سوابق رزرو، حساب فقط غیرفعال می‌شود و امکان ورودش قطع خواهد شد.',
+          style: const TextStyle(color: Colors.white70, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف', style: TextStyle(color: Colors.white70)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف عضو'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await _sendMemberAction({'action': 'delete', 'id': id});
     }
+  }
+
+  Future<void> _activateMember(Map<String, dynamic> member) async {
+    final id = int.tryParse(member['id'].toString());
+    if (id == null) return;
+    await _sendMemberAction({'action': 'activate', 'id': id});
+  }
+
+  String? _validateUsername(String? value) {
+    final text = (value ?? '').trim();
+    if (text.length < 3) return 'حداقل ۳ کاراکتر وارد کنید';
+    if (text.length > 80) return 'نام کاربری بیش از حد طولانی است';
+    if (RegExp(r'\s').hasMatch(text)) return 'نام کاربری نباید فاصله داشته باشد';
+    return null;
   }
 
   InputDecoration _memberDecoration(String label) {
@@ -934,62 +1162,33 @@ class _MembersScreenState extends State<MembersScreen> {
     required TextEditingController controller,
     required String label,
     required String? Function(String?) validator,
+    TextDirection? textDirection,
   }) {
     return TextFormField(
       controller: controller,
+      textDirection: textDirection,
       decoration: _memberDecoration(label),
       validator: validator,
     );
   }
 
-  Future<void> _createMember(Map<String, String> member) async {
-    setState(() => isCreating = true);
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
-
-    try {
-      final request = await client.postUrl(Uri.parse(endpoint)).timeout(
-            const Duration(seconds: 20),
-          );
-      request.headers.contentType = ContentType.json;
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${widget.token}');
-      request.write(jsonEncode(member));
-
-      final response = await request.close().timeout(
-            const Duration(seconds: 20),
-          );
-      final body = await utf8.decoder.bind(response).join();
-      final data = _decodeResponse(body);
-
-      if (response.statusCode == 201 && data['success'] == true) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(data['message']?.toString() ?? 'عضو ساخته شد')),
-        );
-        await _loadMembers();
-      } else {
-        throw Exception(data['message']?.toString() ?? 'ساخت حساب عضو ناموفق بود');
-      }
-    } on TimeoutException {
-      if (mounted) _showMemberMessage('زمان اتصال به سرور تمام شد.');
-    } on SocketException {
-      if (mounted) _showMemberMessage('اتصال اینترنت را بررسی کنید.');
-    } on FormatException {
-      if (mounted) _showMemberMessage('پاسخ سرور قابل خواندن نیست.');
-    } catch (e) {
-      if (mounted) {
-        _showMemberMessage(e.toString().replaceFirst('Exception: ', ''));
-      }
-    } finally {
-      client.close(force: true);
-      if (mounted) setState(() => isCreating = false);
-    }
-  }
-
   void _showMemberMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
+    );
+  }
+
+  PopupMenuItem<String> _menuItem(String value, IconData icon, String title,
+      {Color color = Colors.white}) {
+    return PopupMenuItem<String>(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 19),
+          const SizedBox(width: 10),
+          Text(title, style: TextStyle(color: color)),
+        ],
+      ),
     );
   }
 
@@ -1006,13 +1205,13 @@ class _MembersScreenState extends State<MembersScreen> {
         actions: [
           IconButton(
             tooltip: 'بروزرسانی',
-            onPressed: isLoading ? null : _loadMembers,
+            onPressed: isLoading || isBusy ? null : _loadMembers,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: isCreating ? null : _showCreateMemberDialog,
+        onPressed: isBusy ? null : _showCreateMemberDialog,
         backgroundColor: gold,
         foregroundColor: Colors.black,
         icon: const Icon(Icons.person_add_alt_1),
@@ -1067,19 +1266,24 @@ class _MembersScreenState extends State<MembersScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final member = members[index];
-                        final active = member['is_active'].toString() == '1';
+                        final active = _isActive(member);
                         return Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
                           decoration: BoxDecoration(
                             color: panel.withOpacity(0.95),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: gold.withOpacity(0.65)),
+                            border: Border.all(
+                              color: gold.withOpacity(active ? 0.65 : 0.25),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              const CircleAvatar(
-                                backgroundColor: gold,
-                                child: Icon(Icons.person, color: Colors.black),
+                              CircleAvatar(
+                                backgroundColor: active ? gold : Colors.grey.shade700,
+                                child: Icon(
+                                  Icons.person,
+                                  color: active ? Colors.black : Colors.white70,
+                                ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -1088,8 +1292,8 @@ class _MembersScreenState extends State<MembersScreen> {
                                   children: [
                                     Text(
                                       member['full_name']?.toString() ?? 'بدون نام',
-                                      style: const TextStyle(
-                                        color: gold,
+                                      style: TextStyle(
+                                        color: active ? gold : Colors.white60,
                                         fontWeight: FontWeight.bold,
                                         fontSize: 15,
                                       ),
@@ -1110,11 +1314,68 @@ class _MembersScreenState extends State<MembersScreen> {
                                   ],
                                 ),
                               ),
+                              PopupMenuButton<String>(
+                                enabled: !isBusy,
+                                color: panel,
+                                icon: const Icon(Icons.more_vert, color: gold),
+                                onSelected: (value) {
+                                  switch (value) {
+                                    case 'edit':
+                                      _showEditMemberDialog(member);
+                                      break;
+                                    case 'password':
+                                      _showPasswordDialog(member);
+                                      break;
+                                    case 'delete':
+                                      _confirmDeleteMember(member);
+                                      break;
+                                    case 'activate':
+                                      _activateMember(member);
+                                      break;
+                                  }
+                                },
+                                itemBuilder: (context) => [
+                                  _menuItem('edit', Icons.edit, 'ویرایش اطلاعات'),
+                                  _menuItem('password', Icons.lock_reset, 'تغییر رمز عبور'),
+                                  if (active)
+                                    _menuItem(
+                                      'delete',
+                                      Icons.person_remove_alt_1,
+                                      'حذف عضو',
+                                      color: Colors.redAccent,
+                                    )
+                                  else ...[
+                                    _menuItem(
+                                      'activate',
+                                      Icons.person_add_alt,
+                                      'فعال‌سازی مجدد',
+                                      color: Colors.greenAccent,
+                                    ),
+                                    _menuItem(
+                                      'delete',
+                                      Icons.delete_forever,
+                                      'حذف عضو',
+                                      color: Colors.redAccent,
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ],
                           ),
                         );
                       },
                     ),
+            ),
+          if (isBusy)
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                color: gold,
+                backgroundColor: panel,
+              ),
             ),
         ],
       ),
