@@ -583,21 +583,36 @@ class HomeScreen extends StatelessWidget {
                       return InkWell(
                         borderRadius: BorderRadius.circular(19),
                         onTap: () {
-                          if (item['title'] == 'اعضای ارکستر') {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => MembersScreen(token: token),
-                              ),
-                            );
-                            return;
+                          final title = item['title'] as String;
+                          late final Widget destination;
+                          switch (title) {
+                            case 'ثبت رزرو جدید':
+                              destination = ReservationFormScreen(
+                                token: token,
+                                user: user,
+                              );
+                              break;
+                            case 'تقویم اجراها':
+                              destination = CalendarScreen(token: token, user: user);
+                              break;
+                            case 'مشاهده رزروها':
+                              destination = ReservationsScreen(token: token, user: user);
+                              break;
+                            case 'اعضای ارکستر':
+                              destination = MembersScreen(token: token);
+                              break;
+                            case 'گزارش‌ها':
+                              destination = ReportsScreen(token: token);
+                              break;
+                            case 'تنظیمات':
+                              destination = SettingsScreen(token: token, user: user);
+                              break;
+                            default:
+                              return;
                           }
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                '${item['title']} در مرحله بعد فعال می‌شود',
-                              ),
-                            ),
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => destination),
                           );
                         },
                         child: Container(
@@ -637,43 +652,7 @@ class HomeScreen extends StatelessWidget {
                     },
                   ),
                   const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(13),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF302316), Color(0xFF17120D)],
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: gold.withOpacity(0.8)),
-                    ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.music_note, color: gold, size: 22),
-                            SizedBox(width: 7),
-                            Text(
-                              'آخرین رزروها',
-                              style: TextStyle(
-                                color: gold,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Spacer(),
-                            Icon(Icons.chevron_left, color: gold),
-                          ],
-                        ),
-                        Divider(color: Colors.white24),
-                        Text(
-                          'هنوز رزروی ثبت نشده است',
-                          style: TextStyle(color: Colors.white70, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
+                  LatestReservationsPreview(token: token, user: user),
                 ],
               ),
             ),
@@ -1382,3 +1361,1284 @@ class _MembersScreenState extends State<MembersScreen> {
     );
   }
 }
+
+// Shared API helper for reservations, reports, calendar, and account settings.
+Future<Map<String, dynamic>> _appApiRequest({
+  required String path,
+  required String method,
+  required String token,
+  Map<String, dynamic>? body,
+}) async {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final uri = Uri.parse('$apiBaseUrl/$path');
+    final request = method.toUpperCase() == 'GET'
+        ? await client.getUrl(uri).timeout(const Duration(seconds: 20))
+        : await client.postUrl(uri).timeout(const Duration(seconds: 20));
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    if (body != null) {
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode(body));
+    }
+    final response = await request.close().timeout(
+      const Duration(seconds: 25),
+    );
+    final responseText = await utf8.decoder.bind(response).join();
+    final decoded = jsonDecode(responseText);
+    if (decoded is! Map) {
+      throw const FormatException('پاسخ سرور معتبر نیست.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        data['success'] != true) {
+      throw Exception(data['message']?.toString() ?? 'درخواست انجام نشد.');
+    }
+    return data;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+void _showAppMessage(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(message)),
+  );
+}
+
+String _faDigits(String value) {
+  const english = '0123456789';
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  for (var i = 0; i < english.length; i++) {
+    value = value.replaceAll(english[i], persian[i]);
+  }
+  return value;
+}
+
+String _displayDate(String value) {
+  final parts = value.split('-');
+  if (parts.length != 3) return _faDigits(value);
+  return _faDigits('${parts[2]}/${parts[1]}/${parts[0]}');
+}
+
+String _displayMoney(dynamic value) {
+  final number = double.tryParse(value?.toString() ?? '') ?? 0;
+  final rounded = number.toStringAsFixed(0);
+  final chars = rounded.split('').reversed.toList();
+  final grouped = <String>[];
+  for (var i = 0; i < chars.length; i += 3) {
+    grouped.add(chars.skip(i).take(3).toList().reversed.join());
+  }
+  return _faDigits(grouped.reversed.join(','));
+}
+
+InputDecoration _appFieldDecoration(String label, {String? hint}) {
+  return InputDecoration(
+    labelText: label,
+    hintText: hint,
+    labelStyle: const TextStyle(color: Colors.white70),
+    hintStyle: const TextStyle(color: Colors.white38),
+    filled: true,
+    fillColor: dark,
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: gold.withOpacity(0.5)),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: gold, width: 1.5),
+    ),
+  );
+}
+
+class ReservationFormScreen extends StatefulWidget {
+  final String token;
+  final Map<String, dynamic> user;
+  final Map<String, dynamic>? reservation;
+
+  const ReservationFormScreen({
+    super.key,
+    required this.token,
+    required this.user,
+    this.reservation,
+  });
+
+  @override
+  State<ReservationFormScreen> createState() => _ReservationFormScreenState();
+}
+
+class _ReservationFormScreenState extends State<ReservationFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleController;
+  late final TextEditingController _venueController;
+  late final TextEditingController _startController;
+  late final TextEditingController _endController;
+  late final TextEditingController _contractController;
+  late final TextEditingController _depositController;
+  late final TextEditingController _descriptionController;
+  late DateTime _eventDate;
+  bool _saving = false;
+
+  bool get _editing => widget.reservation != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.reservation;
+    final rawDate = item?['event_date']?.toString();
+    _eventDate = rawDate != null
+        ? (DateTime.tryParse(rawDate) ?? DateTime.now())
+        : DateTime.now();
+    _titleController = TextEditingController(
+      text: item?['event_title']?.toString() ?? '',
+    );
+    _venueController = TextEditingController(
+      text: item?['venue']?.toString() ?? '',
+    );
+    _startController = TextEditingController(
+      text: item?['start_time']?.toString() ?? '18:00',
+    );
+    _endController = TextEditingController(
+      text: item?['end_time']?.toString() ?? '20:00',
+    );
+    _contractController = TextEditingController(
+      text: item?['contract_amount']?.toString() ?? '0',
+    );
+    _depositController = TextEditingController(
+      text: item?['deposit_amount']?.toString() ?? '0',
+    );
+    _descriptionController = TextEditingController(
+      text: item?['description']?.toString() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _venueController.dispose();
+    _startController.dispose();
+    _endController.dispose();
+    _contractController.dispose();
+    _depositController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chooseDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _eventDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      helpText: 'انتخاب تاریخ مراسم',
+      cancelText: 'انصراف',
+      confirmText: 'تأیید',
+      builder: (context, child) => Theme(
+        data: ThemeData.dark().copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: gold,
+            onPrimary: Colors.black,
+            surface: panel,
+            onSurface: Colors.white,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) setState(() => _eventDate = picked);
+  }
+
+  Future<void> _chooseTime(TextEditingController controller) async {
+    final parts = controller.text.split(':');
+    final initial = TimeOfDay(
+      hour: parts.isNotEmpty ? int.tryParse(parts[0]) ?? 18 : 18,
+      minute: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+    );
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+      helpText: 'انتخاب ساعت',
+      cancelText: 'انصراف',
+      confirmText: 'تأیید',
+      builder: (context, child) => Theme(
+        data: ThemeData.dark().copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: gold,
+            onPrimary: Colors.black,
+            surface: panel,
+            onSurface: Colors.white,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        controller.text =
+            '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+      });
+    }
+  }
+
+  String _dateIso() =>
+      '${_eventDate.year.toString().padLeft(4, '0')}-${_eventDate.month.toString().padLeft(2, '0')}-${_eventDate.day.toString().padLeft(2, '0')}';
+
+  String? _requiredValue(String? value) =>
+      value == null || value.trim().isEmpty ? 'این قسمت الزامی است' : null;
+
+  String? _validateAmount(String? value) {
+    final parsed = double.tryParse((value ?? '').trim());
+    if (parsed == null || parsed < 0) return 'مبلغ معتبر وارد کنید';
+    return null;
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    final start = _startController.text.trim();
+    final end = _endController.text.trim();
+    final timePattern = RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$');
+    if (!timePattern.hasMatch(start) || !timePattern.hasMatch(end)) {
+      _showAppMessage(context, 'ساعت را از انتخاب‌گر ساعت وارد کنید.');
+      return;
+    }
+    if (start.compareTo(end) >= 0) {
+      _showAppMessage(context, 'ساعت پایان باید بعد از ساعت شروع باشد.');
+      return;
+    }
+    final contract = double.tryParse(_contractController.text.trim()) ?? 0;
+    final deposit = double.tryParse(_depositController.text.trim()) ?? 0;
+    if (deposit > contract) {
+      _showAppMessage(context, 'بیعانه نمی‌تواند از مبلغ قرارداد بیشتر باشد.');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final payload = <String, dynamic>{
+        'action': _editing ? 'update' : 'create',
+        'event_title': _titleController.text.trim(),
+        'event_date': _dateIso(),
+        'start_time': start,
+        'end_time': end,
+        'venue': _venueController.text.trim(),
+        'contract_amount': contract.toStringAsFixed(2),
+        'deposit_amount': deposit.toStringAsFixed(2),
+        'description': _descriptionController.text.trim(),
+      };
+      if (_editing) {
+        payload['id'] = int.tryParse(widget.reservation!['id'].toString());
+      }
+      final result = await _appApiRequest(
+        path: 'reservations.php',
+        method: 'POST',
+        token: widget.token,
+        body: payload,
+      );
+      if (!mounted) return;
+      _showAppMessage(context, result['message']?.toString() ?? 'ذخیره شد.');
+      Navigator.pop(context, true);
+    } on TimeoutException {
+      if (mounted) _showAppMessage(context, 'زمان اتصال به سرور تمام شد.');
+    } on SocketException {
+      if (mounted) _showAppMessage(context, 'اتصال اینترنت را بررسی کنید.');
+    } catch (e) {
+      if (mounted) {
+        _showAppMessage(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _textField(
+    TextEditingController controller,
+    String label, {
+    TextInputType? keyboardType,
+    int maxLines = 1,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      maxLines: maxLines,
+      validator: validator,
+      style: const TextStyle(color: Colors.white),
+      decoration: _appFieldDecoration(label),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: dark,
+        foregroundColor: gold,
+        title: Text(_editing ? 'ویرایش رزرو' : 'ثبت رزرو جدید'),
+      ),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: MusicDecoration()),
+          Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 30),
+              children: [
+                _textField(
+                  _titleController,
+                  'عنوان مراسم',
+                  validator: _requiredValue,
+                ),
+                const SizedBox(height: 13),
+                _textField(
+                  _venueController,
+                  'محل برگزاری',
+                  validator: _requiredValue,
+                ),
+                const SizedBox(height: 13),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: gold,
+                    side: BorderSide(color: gold.withOpacity(0.7)),
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                  ),
+                  onPressed: _chooseDate,
+                  icon: const Icon(Icons.calendar_month),
+                  label: Text('تاریخ مراسم: ${_displayDate(_dateIso())}'),
+                ),
+                const SizedBox(height: 13),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _chooseTime(_startController),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: gold,
+                          side: BorderSide(color: gold.withOpacity(0.7)),
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                        ),
+                        icon: const Icon(Icons.login),
+                        label: Text('شروع: ${_faDigits(_startController.text)}'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _chooseTime(_endController),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: gold,
+                          side: BorderSide(color: gold.withOpacity(0.7)),
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                        ),
+                        icon: const Icon(Icons.logout),
+                        label: Text('پایان: ${_faDigits(_endController.text)}'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 13),
+                _textField(
+                  _contractController,
+                  'مبلغ کل قرارداد (تومان)',
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  validator: _validateAmount,
+                ),
+                const SizedBox(height: 13),
+                _textField(
+                  _depositController,
+                  'مبلغ بیعانه (تومان)',
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  validator: _validateAmount,
+                ),
+                const SizedBox(height: 13),
+                _textField(
+                  _descriptionController,
+                  'توضیحات (اختیاری)',
+                  maxLines: 3,
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    onPressed: _saving ? null : _save,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: gold,
+                      foregroundColor: Colors.black,
+                    ),
+                    icon: _saving
+                        ? const SizedBox(
+                            height: 19,
+                            width: 19,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Icon(Icons.save),
+                    label: Text(_editing ? 'ذخیره تغییرات' : 'ثبت رزرو'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ReservationsScreen extends StatefulWidget {
+  final String token;
+  final Map<String, dynamic> user;
+
+  const ReservationsScreen({
+    super.key,
+    required this.token,
+    required this.user,
+  });
+
+  @override
+  State<ReservationsScreen> createState() => _ReservationsScreenState();
+}
+
+class _ReservationsScreenState extends State<ReservationsScreen> {
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+  String? _error;
+
+  bool _canManage(Map<String, dynamic> item) {
+    final isAdmin = widget.user['role']?.toString() == 'admin';
+    final ownerId = int.tryParse(item['user_id']?.toString() ?? '');
+    final currentId = int.tryParse(widget.user['id']?.toString() ?? '');
+    return isAdmin || (ownerId != null && ownerId == currentId);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _appApiRequest(
+        path: 'reservations.php',
+        method: 'GET',
+        token: widget.token,
+      );
+      final raw = data['reservations'];
+      if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
+      final fetched = raw
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _items = fetched;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _openForm([Map<String, dynamic>? item]) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReservationFormScreen(
+          token: widget.token,
+          user: widget.user,
+          reservation: item,
+        ),
+      ),
+    );
+    if (saved == true) await _load();
+  }
+
+  Future<void> _cancel(Map<String, dynamic> item) async {
+    final id = int.tryParse(item['id']?.toString() ?? '');
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text('لغو رزرو', style: TextStyle(color: gold)),
+        content: Text(
+          'رزرو «${item['event_title'] ?? ''}» لغو شود؟ سابقه آن حذف نخواهد شد.',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('لغو رزرو'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final result = await _appApiRequest(
+        path: 'reservations.php',
+        method: 'POST',
+        token: widget.token,
+        body: {'action': 'cancel', 'id': id},
+      );
+      if (mounted) _showAppMessage(context, result['message'].toString());
+      await _load();
+    } catch (e) {
+      if (mounted) _showAppMessage(context, e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Widget _moneyLine(String label, dynamic value) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Text('$label: ', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+          Expanded(
+            child: Text(
+              '${_displayMoney(value)} تومان',
+              textAlign: TextAlign.left,
+              style: const TextStyle(color: goldLight, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: dark,
+        foregroundColor: gold,
+        title: const Text('مشاهده رزروها'),
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openForm(),
+        backgroundColor: gold,
+        foregroundColor: Colors.black,
+        icon: const Icon(Icons.add),
+        label: const Text('ثبت رزرو'),
+      ),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: MusicDecoration()),
+          if (_loading && _items.isEmpty)
+            const Center(child: CircularProgressIndicator(color: gold))
+          else if (_error != null && _items.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    ElevatedButton(onPressed: _load, child: const Text('تلاش دوباره')),
+                  ],
+                ),
+              ),
+            )
+          else
+            RefreshIndicator(
+              color: gold,
+              onRefresh: _load,
+              child: _items.isEmpty
+                  ? ListView(
+                      children: const [
+                        SizedBox(height: 170),
+                        Icon(Icons.event_busy, color: gold, size: 54),
+                        SizedBox(height: 12),
+                        Center(child: Text('هنوز رزروی ثبت نشده است')),
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
+                      itemCount: _items.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 11),
+                      itemBuilder: (context, index) {
+                        final item = _items[index];
+                        final confirmed = item['status']?.toString() == 'confirmed';
+                        final canManage = _canManage(item) && confirmed;
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: panel.withOpacity(0.96),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: gold.withOpacity(0.55)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.event, color: gold),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      item['event_title']?.toString() ?? 'بدون عنوان',
+                                      style: const TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 16),
+                                    ),
+                                  ),
+                                  Chip(
+                                    label: Text(confirmed ? 'تأییدشده' : 'لغوشده'),
+                                    backgroundColor: confirmed ? Colors.green.shade900 : Colors.red.shade900,
+                                    labelStyle: const TextStyle(color: Colors.white, fontSize: 11),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 7),
+                              Text('تاریخ: ${_displayDate(item['event_date']?.toString() ?? '')}  |  ساعت: ${_faDigits('${item['start_time'] ?? ''} تا ${item['end_time'] ?? ''}')}', style: const TextStyle(color: Colors.white70)),
+                              const SizedBox(height: 5),
+                              Text('محل اجرا: ${item['venue'] ?? '-'}', style: const TextStyle(color: Colors.white70)),
+                              Text('ثبت‌کننده: ${item['created_by_name'] ?? '-'}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                              const Divider(color: Colors.white24, height: 18),
+                              _moneyLine('مبلغ قرارداد', item['contract_amount']),
+                              _moneyLine('بیعانه', item['deposit_amount']),
+                              _moneyLine(
+                                'مانده قرارداد',
+                                ((double.tryParse(item['contract_amount']?.toString() ?? '') ?? 0) -
+                                    (double.tryParse(item['deposit_amount']?.toString() ?? '') ?? 0)),
+                              ),
+                              if ((item['description']?.toString() ?? '').trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text('توضیحات: ${item['description']}', style: const TextStyle(color: Colors.white70)),
+                              ],
+                              if (canManage) ...[
+                                const Divider(color: Colors.white24, height: 18),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: () => _openForm(item),
+                                      icon: const Icon(Icons.edit, size: 18),
+                                      label: const Text('ویرایش'),
+                                      style: TextButton.styleFrom(foregroundColor: gold),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: () => _cancel(item),
+                                      icon: const Icon(Icons.cancel_outlined, size: 18),
+                                      label: const Text('لغو رزرو'),
+                                      style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          if (_loading && _items.isNotEmpty)
+            const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(color: gold)),
+        ],
+      ),
+    );
+  }
+}
+
+class CalendarScreen extends StatefulWidget {
+  final String token;
+  final Map<String, dynamic> user;
+
+  const CalendarScreen({super.key, required this.token, required this.user});
+
+  @override
+  State<CalendarScreen> createState() => _CalendarScreenState();
+}
+
+class _CalendarScreenState extends State<CalendarScreen> {
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  DateTime _selected = DateTime.now();
+  List<Map<String, dynamic>> _reservations = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _appApiRequest(
+        path: 'reservations.php',
+        method: 'GET',
+        token: widget.token,
+      );
+      final raw = data['reservations'];
+      if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
+      if (!mounted) return;
+      setState(() {
+        _reservations = raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  String _key(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  List<Map<String, dynamic>> _forDate(DateTime date) => _reservations
+      .where((r) => r['event_date']?.toString() == _key(date) && r['status']?.toString() == 'confirmed')
+      .toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final first = DateTime(_month.year, _month.month, 1);
+    final days = DateTime(_month.year, _month.month + 1, 0).day;
+    final offset = (first.weekday + 1) % 7; // Saturday first.
+    final cells = ((offset + days + 6) ~/ 7) * 7;
+    final selectedItems = _forDate(_selected);
+    const weekdays = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: dark,
+        foregroundColor: gold,
+        title: const Text('تقویم اجراها'),
+        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+      ),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: MusicDecoration()),
+          ListView(
+            padding: const EdgeInsets.all(14),
+            children: [
+              if (_error != null)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(12)),
+                  child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+                ),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: panel,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: gold.withOpacity(0.6)),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
+                          icon: const Icon(Icons.chevron_right, color: gold),
+                        ),
+                        Text('${_faDigits(_month.year.toString())}/${_faDigits(_month.month.toString().padLeft(2, '0'))}', style: const TextStyle(color: gold, fontSize: 18, fontWeight: FontWeight.bold)),
+                        IconButton(
+                          onPressed: () => setState(() => _month = DateTime(_month.year, _month.month + 1)),
+                          icon: const Icon(Icons.chevron_left, color: gold),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    GridView.count(
+                      crossAxisCount: 7,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: weekdays.map((day) => Center(child: Text(day, style: const TextStyle(color: goldLight, fontWeight: FontWeight.bold)))).toList(),
+                    ),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: cells,
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 7,
+                        mainAxisSpacing: 5,
+                        crossAxisSpacing: 5,
+                        childAspectRatio: 0.95,
+                      ),
+                      itemBuilder: (context, index) {
+                        final day = index - offset + 1;
+                        if (day < 1 || day > days) return const SizedBox.shrink();
+                        final date = DateTime(_month.year, _month.month, day);
+                        final count = _forDate(date).length;
+                        final selected = _key(date) == _key(_selected);
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => setState(() => _selected = date),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: selected ? gold.withOpacity(0.22) : dark,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: selected ? gold : Colors.white12),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(_faDigits(day.toString()), style: TextStyle(color: selected ? gold : Colors.white, fontWeight: FontWeight.bold)),
+                                if (count > 0) ...[
+                                  const SizedBox(height: 3),
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: const BoxDecoration(color: gold, shape: BoxShape.circle),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text('اجراهای ${_displayDate(_key(_selected))}', style: const TextStyle(color: gold, fontSize: 17, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              if (_loading && _reservations.isEmpty)
+                const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator(color: gold)))
+              else if (selectedItems.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: Text('برای این روز اجرایی ثبت نشده است.', style: TextStyle(color: Colors.white70))),
+                )
+              else
+                ...selectedItems.map((item) => Card(
+                  color: panel,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: BorderSide(color: gold.withOpacity(0.5))),
+                  child: ListTile(
+                    leading: const Icon(Icons.music_note, color: gold),
+                    title: Text(item['event_title']?.toString() ?? '', style: const TextStyle(color: gold)),
+                    subtitle: Text('${_faDigits('${item['start_time'] ?? ''} تا ${item['end_time'] ?? ''}')}  |  ${item['venue'] ?? ''}\nثبت‌کننده: ${item['created_by_name'] ?? '-'}', style: const TextStyle(color: Colors.white70)),
+                    isThreeLine: true,
+                  ),
+                )),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ReportsScreen extends StatefulWidget {
+  final String token;
+  const ReportsScreen({super.key, required this.token});
+
+  @override
+  State<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends State<ReportsScreen> {
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _appApiRequest(path: 'reservations.php', method: 'GET', token: widget.token);
+      final raw = data['reservations'];
+      if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
+      if (!mounted) return;
+      setState(() {
+        _items = raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Widget _reportCard(String title, String value, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: gold.withOpacity(0.65)),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(backgroundColor: gold.withOpacity(0.16), child: Icon(icon, color: gold)),
+          const SizedBox(width: 13),
+          Expanded(child: Text(title, style: const TextStyle(color: Colors.white70))),
+          Text(value, style: const TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 17)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final confirmed = _items.where((e) => e['status']?.toString() == 'confirmed').toList();
+    final cancelled = _items.where((e) => e['status']?.toString() == 'cancelled').length;
+    double sum(String key) => confirmed.fold<double>(
+      0,
+      (total, item) => total + (double.tryParse(item[key]?.toString() ?? '') ?? 0.0),
+    );
+    final contract = sum('contract_amount');
+    final deposit = sum('deposit_amount');
+    final remaining = contract - deposit;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: dark,
+        foregroundColor: gold,
+        title: const Text('گزارش‌ها'),
+        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+      ),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: MusicDecoration()),
+          if (_loading && _items.isEmpty)
+            const Center(child: CircularProgressIndicator(color: gold))
+          else if (_error != null && _items.isEmpty)
+            Center(child: Padding(padding: const EdgeInsets.all(22), child: Text(_error!, textAlign: TextAlign.center)))
+          else
+            ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _reportCard('تعداد رزروهای تأییدشده', _faDigits(confirmed.length.toString()), Icons.event_available),
+                const SizedBox(height: 11),
+                _reportCard('تعداد رزروهای لغوشده', _faDigits(cancelled.toString()), Icons.event_busy),
+                const SizedBox(height: 11),
+                _reportCard('جمع مبلغ قراردادها', '${_displayMoney(contract)} تومان', Icons.payments),
+                const SizedBox(height: 11),
+                _reportCard('جمع بیعانه‌ها', '${_displayMoney(deposit)} تومان', Icons.account_balance_wallet),
+                const SizedBox(height: 11),
+                _reportCard('مانده قابل دریافت', '${_displayMoney(remaining)} تومان', Icons.calculate),
+                const SizedBox(height: 12),
+                const Text('گزارش مالی بر اساس رزروهای تأییدشده محاسبه می‌شود.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class SettingsScreen extends StatefulWidget {
+  final String token;
+  final Map<String, dynamic> user;
+
+  const SettingsScreen({super.key, required this.token, required this.user});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _currentController = TextEditingController();
+  final _newController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _saving = false;
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _currentController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _changePassword() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    if (_newController.text != _confirmController.text) {
+      _showAppMessage(context, 'تکرار رمز جدید با رمز واردشده یکسان نیست.');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final result = await _appApiRequest(
+        path: 'account.php',
+        method: 'POST',
+        token: widget.token,
+        body: {
+          'current_password': _currentController.text,
+          'new_password': _newController.text,
+        },
+      );
+      if (!mounted) return;
+      _currentController.clear();
+      _newController.clear();
+      _confirmController.clear();
+      _showAppMessage(context, result['message']?.toString() ?? 'رمز تغییر کرد.');
+    } catch (e) {
+      if (mounted) _showAppMessage(context, e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _passwordField(TextEditingController controller, String label) {
+    return TextFormField(
+      controller: controller,
+      obscureText: _obscure,
+      textDirection: TextDirection.ltr,
+      decoration: _appFieldDecoration(label).copyWith(
+        suffixIcon: IconButton(
+          onPressed: () => setState(() => _obscure = !_obscure),
+          icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off, color: gold),
+        ),
+      ),
+      validator: (value) {
+        if (value == null || value.isEmpty) return 'این قسمت الزامی است';
+        if (identical(controller, _newController) && value.length < 12) {
+          return 'رمز جدید باید حداقل ۱۲ کاراکتر باشد';
+        }
+        return null;
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.user['full_name']?.toString() ?? 'کاربر';
+    final username = widget.user['username']?.toString() ?? '';
+    final role = widget.user['role']?.toString() == 'admin' ? 'مدیر اصلی' : 'عضو ارکستر';
+    return Scaffold(
+      appBar: AppBar(backgroundColor: dark, foregroundColor: gold, title: const Text('تنظیمات حساب')),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: MusicDecoration()),
+          ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: gold.withOpacity(0.6))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.account_circle, color: gold, size: 42),
+                    const SizedBox(height: 8),
+                    Text(name, style: const TextStyle(color: gold, fontSize: 18, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 5),
+                    Text('نام کاربری: $username', style: const TextStyle(color: Colors.white70)),
+                    Text('سطح دسترسی: $role', style: const TextStyle(color: Colors.white70)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Text('تغییر رمز عبور', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 17)),
+              const SizedBox(height: 12),
+              Form(
+                key: _formKey,
+                child: Column(
+                  children: [
+                    _passwordField(_currentController, 'رمز عبور فعلی'),
+                    const SizedBox(height: 12),
+                    _passwordField(_newController, 'رمز جدید (حداقل ۱۲ کاراکتر)'),
+                    const SizedBox(height: 12),
+                    _passwordField(_confirmController, 'تکرار رمز جدید'),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        onPressed: _saving ? null : _changePassword,
+                        style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                        icon: _saving
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                            : const Icon(Icons.lock_reset),
+                        label: const Text('تغییر رمز عبور'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text('اطلاعات و گزارش‌ها از سرور دریافت می‌شوند. برای استفاده از امکانات آنلاین، اتصال اینترنت لازم است.', style: TextStyle(color: Colors.white54, height: 1.5)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class LatestReservationsPreview extends StatefulWidget {
+  final String token;
+  final Map<String, dynamic> user;
+
+  const LatestReservationsPreview({
+    super.key,
+    required this.token,
+    required this.user,
+  });
+
+  @override
+  State<LatestReservationsPreview> createState() =>
+      _LatestReservationsPreviewState();
+}
+
+class _LatestReservationsPreviewState extends State<LatestReservationsPreview> {
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await _appApiRequest(
+        path: 'reservations.php',
+        method: 'GET',
+        token: widget.token,
+      );
+      final raw = data['reservations'];
+      if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
+      final fetched = raw
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .where((item) => item['status']?.toString() == 'confirmed')
+          .take(3)
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _items = fetched;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _openAll() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReservationsScreen(token: widget.token, user: widget.user),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: _openAll,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF302316), Color(0xFF17120D)],
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: gold.withOpacity(0.8)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.music_note, color: gold, size: 22),
+                SizedBox(width: 7),
+                Text(
+                  'آخرین رزروها',
+                  style: TextStyle(
+                    color: gold,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Spacer(),
+                Icon(Icons.chevron_left, color: gold),
+              ],
+            ),
+            const Divider(color: Colors.white24),
+            if (_loading)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(8),
+                  child: SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: gold),
+                  ),
+                ),
+              )
+            else if (_items.isEmpty)
+              const Text(
+                'هنوز رزرو تأییدشده‌ای ثبت نشده است',
+                style: TextStyle(color: Colors.white70, fontSize: 13),
+              )
+            else
+              ..._items.map(
+                (item) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.event_available, color: gold, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${item['event_title'] ?? 'بدون عنوان'} · ${_displayDate(item['event_date']?.toString() ?? '')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
