@@ -1417,10 +1417,315 @@ String _faDigits(String value) {
   return value;
 }
 
+// Persian (Jalali) date conversion. Dates are still sent to the API as
+// Gregorian YYYY-MM-DD so existing database records and booking checks remain compatible.
+class JalaliDate {
+  static const List<String> monthNames = [
+    'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+    'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+  ];
+
+  static const List<int> _breaks = [
+    -61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181,
+    1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178,
+  ];
+
+  final int year;
+  final int month;
+  final int day;
+
+  const JalaliDate(this.year, this.month, this.day);
+
+  static List<int> _jalaliCalendar(int jalaliYear) {
+    if (jalaliYear < _breaks.first || jalaliYear >= _breaks.last) {
+      throw RangeError('سال شمسی خارج از محدوده پشتیبانی است.');
+    }
+
+    final gregorianYear = jalaliYear + 621;
+    var leapJ = -14;
+    var previousBreak = _breaks.first;
+    var jump = 0;
+
+    for (var i = 1; i < _breaks.length; i++) {
+      final nextBreak = _breaks[i];
+      jump = nextBreak - previousBreak;
+      if (jalaliYear < nextBreak) break;
+      leapJ += (jump ~/ 33) * 8 + ((jump % 33) ~/ 4);
+      previousBreak = nextBreak;
+    }
+
+    final n = jalaliYear - previousBreak;
+    leapJ += (n ~/ 33) * 8 + (((n % 33) + 3) ~/ 4);
+    if ((jump % 33) == 4 && (jump - n) == 4) {
+      leapJ++;
+    }
+
+    final leapG = (gregorianYear ~/ 4) -
+        ((((gregorianYear ~/ 100) + 1) * 3) ~/ 4) -
+        150;
+    final marchDay = 20 + leapJ - leapG;
+    return [gregorianYear, marchDay];
+  }
+
+  factory JalaliDate.fromGregorian(DateTime date) {
+    final gy = date.year;
+    final gm = date.month;
+    final gd = date.day;
+    const gregorianMonthDays = [
+      0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334,
+    ];
+
+    final gy2 = gm > 2 ? gy + 1 : gy;
+    var days = 355666 +
+        365 * gy +
+        ((gy2 + 3) ~/ 4) -
+        ((gy2 + 99) ~/ 100) +
+        ((gy2 + 399) ~/ 400) +
+        gd +
+        gregorianMonthDays[gm - 1];
+
+    var jy = -1595 + 33 * (days ~/ 12053);
+    days %= 12053;
+    jy += 4 * (days ~/ 1461);
+    days %= 1461;
+    if (days > 365) {
+      jy += (days - 1) ~/ 365;
+      days = (days - 1) % 365;
+    }
+
+    final jm = days < 186 ? 1 + (days ~/ 31) : 7 + ((days - 186) ~/ 30);
+    final jd = days < 186 ? 1 + (days % 31) : 1 + ((days - 186) % 30);
+    return JalaliDate(jy, jm, jd);
+  }
+
+  DateTime toGregorian() {
+    final parts = _jalaliCalendar(year);
+    final gregorianYear = parts[0];
+    final marchDay = parts[1];
+    final daysBeforeMonth = month <= 7
+        ? (month - 1) * 31
+        : 186 + (month - 7) * 30;
+    return DateTime(gregorianYear, 3, marchDay)
+        .add(Duration(days: daysBeforeMonth + day - 1));
+  }
+
+  int get daysInMonth {
+    if (month >= 1 && month <= 6) return 31;
+    if (month >= 7 && month <= 11) return 30;
+    if (month == 12) {
+      final firstDay = JalaliDate(year, 12, 1).toGregorian();
+      final nextYear = JalaliDate(year + 1, 1, 1).toGregorian();
+      return nextYear.difference(firstDay).inDays;
+    }
+    throw RangeError('ماه شمسی نامعتبر است.');
+  }
+
+  JalaliDate copyWith({int? day}) =>
+      JalaliDate(year, month, day ?? this.day);
+
+  JalaliDate addMonths(int amount) {
+    final serialMonth = year * 12 + month - 1 + amount;
+    final newYear = serialMonth ~/ 12;
+    final newMonth = serialMonth % 12 + 1;
+    final maximumDay = JalaliDate(newYear, newMonth, 1).daysInMonth;
+    return JalaliDate(
+      newYear,
+      newMonth,
+      day > maximumDay ? maximumDay : day,
+    );
+  }
+
+  String toGregorianIso() {
+    final date = toGregorian();
+    return '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+  }
+
+  bool isSameDay(JalaliDate other) =>
+      year == other.year && month == other.month && day == other.day;
+}
+
 String _displayDate(String value) {
-  final parts = value.split('-');
-  if (parts.length != 3) return _faDigits(value);
-  return _faDigits('${parts[2]}/${parts[1]}/${parts[0]}');
+  final datePart = value.length >= 10 ? value.substring(0, 10) : value;
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(datePart);
+  if (match == null) return _faDigits(value);
+  try {
+    final gregorian = DateTime(
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      int.parse(match.group(3)!),
+    );
+    final jalali = JalaliDate.fromGregorian(gregorian);
+    return _faDigits(
+      '${jalali.year.toString().padLeft(4, '0')}/'
+      '${jalali.month.toString().padLeft(2, '0')}/'
+      '${jalali.day.toString().padLeft(2, '0')}',
+    );
+  } catch (_) {
+    return _faDigits(value);
+  }
+}
+
+Future<JalaliDate?> _showJalaliDatePicker(
+  BuildContext context, {
+  required JalaliDate initialDate,
+}) {
+  return showDialog<JalaliDate>(
+    context: context,
+    builder: (_) => _JalaliDatePickerDialog(initialDate: initialDate),
+  );
+}
+
+class _JalaliDatePickerDialog extends StatefulWidget {
+  final JalaliDate initialDate;
+
+  const _JalaliDatePickerDialog({required this.initialDate});
+
+  @override
+  State<_JalaliDatePickerDialog> createState() =>
+      _JalaliDatePickerDialogState();
+}
+
+class _JalaliDatePickerDialogState extends State<_JalaliDatePickerDialog> {
+  late JalaliDate _shownMonth;
+  late JalaliDate _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _shownMonth = widget.initialDate.copyWith(day: 1);
+    _selectedDate = widget.initialDate;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final firstGregorian = JalaliDate(_shownMonth.year, _shownMonth.month, 1)
+        .toGregorian();
+    final offset = (firstGregorian.weekday + 1) % 7;
+    final dayCount = _shownMonth.daysInMonth;
+    final cellCount = ((offset + dayCount + 6) ~/ 7) * 7;
+    const weekdays = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+
+    return Dialog(
+      backgroundColor: panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: gold.withOpacity(0.7)),
+      ),
+      child: SizedBox(
+        width: 360,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'انتخاب تاریخ شمسی',
+                style: TextStyle(color: gold, fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: () => setState(() {
+                      _shownMonth = _shownMonth.addMonths(-1).copyWith(day: 1);
+                      _selectedDate = _shownMonth;
+                    }),
+                    icon: const Icon(Icons.chevron_right, color: gold),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        '${JalaliDate.monthNames[_shownMonth.month - 1]} ${_faDigits(_shownMonth.year.toString())}',
+                        style: const TextStyle(color: goldLight, fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() {
+                      _shownMonth = _shownMonth.addMonths(1).copyWith(day: 1);
+                      _selectedDate = _shownMonth;
+                    }),
+                    icon: const Icon(Icons.chevron_left, color: gold),
+                  ),
+                ],
+              ),
+              Row(
+                children: weekdays
+                    .map((day) => Expanded(
+                          child: Center(
+                            child: Text(day, style: const TextStyle(color: goldLight, fontWeight: FontWeight.bold)),
+                          ),
+                        ))
+                    .toList(),
+              ),
+              const SizedBox(height: 6),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: cellCount,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                  childAspectRatio: 1.15,
+                ),
+                itemBuilder: (context, index) {
+                  final day = index - offset + 1;
+                  if (day < 1 || day > dayCount) return const SizedBox.shrink();
+                  final date = JalaliDate(_shownMonth.year, _shownMonth.month, day);
+                  final selected = date.isSameDay(_selectedDate);
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: () => setState(() => _selectedDate = date),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: selected ? gold : dark,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: selected ? gold : Colors.white12),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _faDigits(day.toString()),
+                        style: TextStyle(
+                          color: selected ? Colors.black : Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'تاریخ انتخاب‌شده: ${_faDigits('${_selectedDate.year}/${_selectedDate.month.toString().padLeft(2, '0')}/${_selectedDate.day.toString().padLeft(2, '0')}')}',
+                style: const TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('انصراف', style: TextStyle(color: Colors.white70)),
+                    ),
+                  ),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                      onPressed: () => Navigator.pop(context, _selectedDate),
+                      child: const Text('تأیید'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 String _displayMoney(dynamic value) {
@@ -1527,27 +1832,13 @@ class _ReservationFormScreenState extends State<ReservationFormScreen> {
   }
 
   Future<void> _chooseDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _eventDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      helpText: 'انتخاب تاریخ مراسم',
-      cancelText: 'انصراف',
-      confirmText: 'تأیید',
-      builder: (context, child) => Theme(
-        data: ThemeData.dark().copyWith(
-          colorScheme: const ColorScheme.dark(
-            primary: gold,
-            onPrimary: Colors.black,
-            surface: panel,
-            onSurface: Colors.white,
-          ),
-        ),
-        child: child!,
-      ),
+    final picked = await _showJalaliDatePicker(
+      context,
+      initialDate: JalaliDate.fromGregorian(_eventDate),
     );
-    if (picked != null && mounted) setState(() => _eventDate = picked);
+    if (picked != null && mounted) {
+      setState(() => _eventDate = picked.toGregorian());
+    }
   }
 
   Future<void> _chooseTime(TextEditingController controller) async {
@@ -2074,8 +2365,8 @@ class CalendarScreen extends StatefulWidget {
 }
 
 class _CalendarScreenState extends State<CalendarScreen> {
-  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  DateTime _selected = DateTime.now();
+  JalaliDate _month = JalaliDate.fromGregorian(DateTime.now()).copyWith(day: 1);
+  JalaliDate _selected = JalaliDate.fromGregorian(DateTime.now());
   List<Map<String, dynamic>> _reservations = [];
   bool _loading = true;
   String? _error;
@@ -2101,7 +2392,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
       if (!mounted) return;
       setState(() {
-        _reservations = raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        _reservations = raw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
         _loading = false;
       });
     } catch (e) {
@@ -2113,18 +2407,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
   }
 
-  String _key(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  String _key(JalaliDate date) => date.toGregorianIso();
 
-  List<Map<String, dynamic>> _forDate(DateTime date) => _reservations
-      .where((r) => r['event_date']?.toString() == _key(date) && r['status']?.toString() == 'confirmed')
+  List<Map<String, dynamic>> _forDate(JalaliDate date) => _reservations
+      .where((r) =>
+          r['event_date']?.toString() == _key(date) &&
+          r['status']?.toString() == 'confirmed')
       .toList();
 
   @override
   Widget build(BuildContext context) {
-    final first = DateTime(_month.year, _month.month, 1);
-    final days = DateTime(_month.year, _month.month + 1, 0).day;
-    final offset = (first.weekday + 1) % 7; // Saturday first.
+    final firstGregorian = JalaliDate(_month.year, _month.month, 1).toGregorian();
+    final days = _month.daysInMonth;
+    final offset = (firstGregorian.weekday + 1) % 7; // Saturday first.
     final cells = ((offset + days + 6) ~/ 7) * 7;
     final selectedItems = _forDate(_selected);
     const weekdays = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
@@ -2133,7 +2428,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       appBar: AppBar(
         backgroundColor: dark,
         foregroundColor: gold,
-        title: const Text('تقویم اجراها'),
+        title: const Text('تقویم شمسی اجراها'),
         actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
       ),
       body: Stack(
@@ -2161,12 +2456,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         IconButton(
-                          onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
+                          onPressed: () => setState(() {
+                            _month = _month.addMonths(-1).copyWith(day: 1);
+                          }),
                           icon: const Icon(Icons.chevron_right, color: gold),
                         ),
-                        Text('${_faDigits(_month.year.toString())}/${_faDigits(_month.month.toString().padLeft(2, '0'))}', style: const TextStyle(color: gold, fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text(
+                          '${JalaliDate.monthNames[_month.month - 1]} ${_faDigits(_month.year.toString())}',
+                          style: const TextStyle(color: gold, fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
                         IconButton(
-                          onPressed: () => setState(() => _month = DateTime(_month.year, _month.month + 1)),
+                          onPressed: () => setState(() {
+                            _month = _month.addMonths(1).copyWith(day: 1);
+                          }),
                           icon: const Icon(Icons.chevron_left, color: gold),
                         ),
                       ],
@@ -2176,7 +2478,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       crossAxisCount: 7,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      children: weekdays.map((day) => Center(child: Text(day, style: const TextStyle(color: goldLight, fontWeight: FontWeight.bold)))).toList(),
+                      children: weekdays
+                          .map((day) => Center(
+                                child: Text(day, style: const TextStyle(color: goldLight, fontWeight: FontWeight.bold)),
+                              ))
+                          .toList(),
                     ),
                     GridView.builder(
                       shrinkWrap: true,
@@ -2191,9 +2497,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       itemBuilder: (context, index) {
                         final day = index - offset + 1;
                         if (day < 1 || day > days) return const SizedBox.shrink();
-                        final date = DateTime(_month.year, _month.month, day);
+                        final date = JalaliDate(_month.year, _month.month, day);
                         final count = _forDate(date).length;
-                        final selected = _key(date) == _key(_selected);
+                        final selected = date.isSameDay(_selected);
                         return InkWell(
                           borderRadius: BorderRadius.circular(10),
                           onTap: () => setState(() => _selected = date),
@@ -2225,7 +2531,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              Text('اجراهای ${_displayDate(_key(_selected))}', style: const TextStyle(color: gold, fontSize: 17, fontWeight: FontWeight.bold)),
+              Text(
+                'اجراهای ${JalaliDate.monthNames[_selected.month - 1]} ${_faDigits(_selected.day.toString())} ${_faDigits(_selected.year.toString())}',
+                style: const TextStyle(color: gold, fontSize: 17, fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 8),
               if (_loading && _reservations.isEmpty)
                 const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator(color: gold)))
@@ -2236,15 +2545,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 )
               else
                 ...selectedItems.map((item) => Card(
-                  color: panel,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: BorderSide(color: gold.withOpacity(0.5))),
-                  child: ListTile(
-                    leading: const Icon(Icons.music_note, color: gold),
-                    title: Text(item['event_title']?.toString() ?? '', style: const TextStyle(color: gold)),
-                    subtitle: Text('${_faDigits('${item['start_time'] ?? ''} تا ${item['end_time'] ?? ''}')}  |  ${item['venue'] ?? ''}\nثبت‌کننده: ${item['created_by_name'] ?? '-'}', style: const TextStyle(color: Colors.white70)),
-                    isThreeLine: true,
-                  ),
-                )),
+                      color: panel,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: BorderSide(color: gold.withOpacity(0.5))),
+                      child: ListTile(
+                        leading: const Icon(Icons.music_note, color: gold),
+                        title: Text(item['event_title']?.toString() ?? '', style: const TextStyle(color: gold)),
+                        subtitle: Text(
+                          '${_faDigits('${item['start_time'] ?? ''} تا ${item['end_time'] ?? ''}')}  |  ${item['venue'] ?? ''}\nثبت‌کننده: ${item['created_by_name'] ?? '-'}',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        isThreeLine: true,
+                      ),
+                    )),
             ],
           ),
         ],
