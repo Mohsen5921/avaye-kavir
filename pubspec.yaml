@@ -1,6 +1,6 @@
 
 name: avaye_kavir
-description: Avaye Kavir Orchestra Reservation App
+description: مراسمات آوای کویر
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -19,9 +19,17 @@ dev_dependencies:
     sdk: flutter
 
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
 
   assets:
     - assets/images/logo.png
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/images/logo.png"
+  adaptive_icon_background: "#101010"
+  adaptive_icon_foreground: "assets/images/logo.png"
