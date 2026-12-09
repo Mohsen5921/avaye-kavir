@@ -1,15 +1,10 @@
-
 pluginManagement {
     val flutterSdkPath =
         run {
             val properties = java.util.Properties()
-            file("local.properties").inputStream().use {
-                properties.load(it)
-            }
+            file("local.properties").inputStream().use { properties.load(it) }
             val flutterSdkPath = properties.getProperty("flutter.sdk")
-            require(flutterSdkPath != null) {
-                "flutter.sdk not set in local.properties"
-            }
+            require(flutterSdkPath != null) { "flutter.sdk not set in local.properties" }
             flutterSdkPath
         }
 
@@ -17,14 +12,9 @@ pluginManagement {
 
     repositories {
         google()
-
-        // Google-hosted Maven Central mirror
         maven {
-            url = uri(
-                "https://maven-central-eu.storage-download.googleapis.com/maven2/"
-            )
+            url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2/")
         }
-
         mavenCentral()
         gradlePluginPortal()
     }
