@@ -466,7 +466,11 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fullName = user['full_name']?.toString() ?? 'کاربر';
-    final role = user['role']?.toString() == 'admin' ? 'مدیر اصلی' : 'عضو ارکستر';
+    final isAdmin = user['role']?.toString() == 'admin';
+    final role = isAdmin ? 'مدیر اصلی' : 'عضو ارکستر';
+    final visibleItems = isAdmin
+        ? items
+        : items.where((item) => item['title'] != 'اعضای ارکستر').toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -566,7 +570,7 @@ class HomeScreen extends StatelessWidget {
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: items.length,
+                    itemCount: visibleItems.length,
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
@@ -575,10 +579,19 @@ class HomeScreen extends StatelessWidget {
                       childAspectRatio: 1.55,
                     ),
                     itemBuilder: (context, index) {
-                      final item = items[index];
+                      final item = visibleItems[index];
                       return InkWell(
                         borderRadius: BorderRadius.circular(19),
                         onTap: () {
+                          if (item['title'] == 'اعضای ارکستر') {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => MembersScreen(token: token),
+                              ),
+                            );
+                            return;
+                          }
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
@@ -665,6 +678,444 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class MembersScreen extends StatefulWidget {
+  final String token;
+
+  const MembersScreen({super.key, required this.token});
+
+  @override
+  State<MembersScreen> createState() => _MembersScreenState();
+}
+
+class _MembersScreenState extends State<MembersScreen> {
+  final String endpoint = '$apiBaseUrl/members.php';
+  final List<Map<String, dynamic>> members = [];
+  bool isLoading = true;
+  bool isCreating = false;
+  String? loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMembers();
+  }
+
+  Map<String, dynamic> _decodeResponse(String body) {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) {
+      throw const FormatException('پاسخ سرور معتبر نیست');
+    }
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  Future<void> _loadMembers() async {
+    if (mounted) {
+      setState(() {
+        isLoading = true;
+        loadError = null;
+      });
+    }
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client.getUrl(Uri.parse(endpoint)).timeout(
+            const Duration(seconds: 20),
+          );
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${widget.token}');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+
+      final response = await request.close().timeout(
+            const Duration(seconds: 20),
+          );
+      final body = await utf8.decoder.bind(response).join();
+      final data = _decodeResponse(body);
+
+      if (response.statusCode != 200 || data['success'] != true) {
+        throw Exception(data['message']?.toString() ?? 'دریافت اعضا ناموفق بود');
+      }
+
+      final rawMembers = data['members'];
+      if (rawMembers is! List) {
+        throw const FormatException('فهرست اعضا معتبر نیست');
+      }
+
+      final fetched = rawMembers
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+
+      if (!mounted) return;
+      setState(() {
+        members
+          ..clear()
+          ..addAll(fetched);
+        isLoading = false;
+        loadError = null;
+      });
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        loadError = 'زمان اتصال به سرور تمام شد.';
+      });
+    } on SocketException {
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        loadError = 'اتصال اینترنت را بررسی کنید.';
+      });
+    } on FormatException {
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        loadError = 'پاسخ سرور قابل خواندن نیست.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        loadError = e.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _showCreateMemberDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController();
+    final usernameController = TextEditingController();
+    final passwordController = TextEditingController();
+
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      barrierDismissible: !isCreating,
+      builder: (dialogContext) {
+        bool obscurePassword = true;
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            backgroundColor: panel,
+            title: const Text(
+              'افزودن عضو جدید',
+              style: TextStyle(color: gold, fontWeight: FontWeight.bold),
+            ),
+            content: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _memberInput(
+                      controller: nameController,
+                      label: 'نام و نام خانوادگی',
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                              ? 'نام عضو را وارد کنید'
+                              : null,
+                    ),
+                    const SizedBox(height: 12),
+                    _memberInput(
+                      controller: usernameController,
+                      label: 'نام کاربری',
+                      validator: (value) {
+                        final text = (value ?? '').trim();
+                        if (text.length < 3) return 'حداقل ۳ کاراکتر وارد کنید';
+                        if (RegExp(r'\s').hasMatch(text)) {
+                          return 'نام کاربری نباید فاصله داشته باشد';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: passwordController,
+                      obscureText: obscurePassword,
+                      textDirection: TextDirection.ltr,
+                      decoration: InputDecoration(
+                        labelText: 'رمز عبور (حداقل ۱۲ کاراکتر)',
+                        labelStyle: const TextStyle(color: Colors.white70),
+                        suffixIcon: IconButton(
+                          onPressed: () => setDialogState(
+                            () => obscurePassword = !obscurePassword,
+                          ),
+                          icon: Icon(
+                            obscurePassword ? Icons.visibility : Icons.visibility_off,
+                            color: gold,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: gold.withOpacity(0.55)),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderSide: const BorderSide(color: gold, width: 1.5),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      validator: (value) =>
+                          (value ?? '').length < 12
+                              ? 'رمز باید حداقل ۱۲ کاراکتر باشد'
+                              : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('انصراف', style: TextStyle(color: Colors.white70)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: gold,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () {
+                  if (!formKey.currentState!.validate()) return;
+                  Navigator.pop(dialogContext, {
+                    'full_name': nameController.text.trim(),
+                    'username': usernameController.text.trim(),
+                    'password': passwordController.text,
+                  });
+                },
+                child: const Text('ساخت حساب'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    nameController.dispose();
+    usernameController.dispose();
+    passwordController.dispose();
+
+    if (result != null) {
+      await _createMember(result);
+    }
+  }
+
+  InputDecoration _memberDecoration(String label) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: const TextStyle(color: Colors.white70),
+      filled: true,
+      fillColor: dark,
+      enabledBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: gold.withOpacity(0.55)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderSide: const BorderSide(color: gold, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderSide: const BorderSide(color: Colors.redAccent),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderSide: const BorderSide(color: Colors.redAccent),
+        borderRadius: BorderRadius.circular(12),
+      ),
+    );
+  }
+
+  Widget _memberInput({
+    required TextEditingController controller,
+    required String label,
+    required String? Function(String?) validator,
+  }) {
+    return TextFormField(
+      controller: controller,
+      decoration: _memberDecoration(label),
+      validator: validator,
+    );
+  }
+
+  Future<void> _createMember(Map<String, String> member) async {
+    setState(() => isCreating = true);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client.postUrl(Uri.parse(endpoint)).timeout(
+            const Duration(seconds: 20),
+          );
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${widget.token}');
+      request.write(jsonEncode(member));
+
+      final response = await request.close().timeout(
+            const Duration(seconds: 20),
+          );
+      final body = await utf8.decoder.bind(response).join();
+      final data = _decodeResponse(body);
+
+      if (response.statusCode == 201 && data['success'] == true) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(data['message']?.toString() ?? 'عضو ساخته شد')),
+        );
+        await _loadMembers();
+      } else {
+        throw Exception(data['message']?.toString() ?? 'ساخت حساب عضو ناموفق بود');
+      }
+    } on TimeoutException {
+      if (mounted) _showMemberMessage('زمان اتصال به سرور تمام شد.');
+    } on SocketException {
+      if (mounted) _showMemberMessage('اتصال اینترنت را بررسی کنید.');
+    } on FormatException {
+      if (mounted) _showMemberMessage('پاسخ سرور قابل خواندن نیست.');
+    } catch (e) {
+      if (mounted) {
+        _showMemberMessage(e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => isCreating = false);
+    }
+  }
+
+  void _showMemberMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: dark,
+        foregroundColor: gold,
+        title: const Text(
+          'اعضای ارکستر',
+          style: TextStyle(color: gold, fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'بروزرسانی',
+            onPressed: isLoading ? null : _loadMembers,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: isCreating ? null : _showCreateMemberDialog,
+        backgroundColor: gold,
+        foregroundColor: Colors.black,
+        icon: const Icon(Icons.person_add_alt_1),
+        label: const Text('افزودن عضو'),
+      ),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: MusicDecoration()),
+          if (isLoading && members.isEmpty)
+            const Center(child: CircularProgressIndicator(color: gold))
+          else if (loadError != null && members.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cloud_off, color: gold, size: 44),
+                    const SizedBox(height: 12),
+                    Text(loadError!, textAlign: TextAlign.center),
+                    const SizedBox(height: 14),
+                    ElevatedButton.icon(
+                      onPressed: _loadMembers,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('تلاش دوباره'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: gold,
+                        foregroundColor: Colors.black,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            RefreshIndicator(
+              color: gold,
+              onRefresh: _loadMembers,
+              child: members.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 150),
+                        Icon(Icons.groups_outlined, color: gold, size: 56),
+                        SizedBox(height: 14),
+                        Center(child: Text('هنوز عضوی ثبت نشده است')),
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                      itemCount: members.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final member = members[index];
+                        final active = member['is_active'].toString() == '1';
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: panel.withOpacity(0.95),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: gold.withOpacity(0.65)),
+                          ),
+                          child: Row(
+                            children: [
+                              const CircleAvatar(
+                                backgroundColor: gold,
+                                child: Icon(Icons.person, color: Colors.black),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      member['full_name']?.toString() ?? 'بدون نام',
+                                      style: const TextStyle(
+                                        color: gold,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'نام کاربری: ${member['username'] ?? '-'}',
+                                      style: const TextStyle(color: Colors.white70),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      active ? 'وضعیت: فعال' : 'وضعیت: غیرفعال',
+                                      style: TextStyle(
+                                        color: active ? Colors.greenAccent : Colors.redAccent,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
         ],
       ),
     );
