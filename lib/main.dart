@@ -384,47 +384,31 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 // صفحه اصلی
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   final List<Map<String, dynamic>> items = const [
-    {
-      'title': 'ثبت رزرو جدید',
-      'icon': Icons.add_box_outlined,
-    },
-    {
-      'title': 'تقویم اجراها',
-      'icon': Icons.calendar_month,
-    },
-    {
-      'title': 'مشاهده رزروها',
-      'icon': Icons.receipt_long,
-    },
-    {
-      'title': 'اعضای ارکستر',
-      'icon': Icons.groups,
-    },
-    {
-      'title': 'گزارش‌ها',
-      'icon': Icons.bar_chart,
-    },
-    {
-      'title': 'تنظیمات',
-      'icon': Icons.settings,
-    },
+    {'title': 'ثبت رزرو جدید', 'icon': Icons.add_box_outlined},
+    {'title': 'تقویم اجراها', 'icon': Icons.calendar_month},
+    {'title': 'مشاهده رزروها', 'icon': Icons.receipt_long},
+    {'title': 'اعضای ارکستر', 'icon': Icons.groups},
+    {'title': 'گزارش‌ها', 'icon': Icons.bar_chart},
+    {'title': 'تنظیمات', 'icon': Icons.settings},
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 52,
         backgroundColor: dark,
         elevation: 0,
         title: const Text(
           'مراسمات آوای کویر',
           style: TextStyle(
             color: gold,
-            fontSize: 20,
+            fontSize: 19,
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -445,99 +429,82 @@ class HomeScreen extends StatelessWidget {
       ),
       body: Stack(
         children: [
-          const Positioned.fill(
-            child: MusicDecoration(),
-          ),
+          const Positioned.fill(child: MusicDecoration()),
           SafeArea(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 30),
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
               child: Column(
                 children: [
-                  const LogoView(size: 145),
-
-                  const SizedBox(height: 5),
-
+                  const LogoView(size: 100),
+                  const SizedBox(height: 3),
                   const Text(
                     'مراسمات آوای کویر',
                     style: TextStyle(
                       color: gold,
-                      fontSize: 25,
+                      fontSize: 22,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-
-                  const SizedBox(height: 8),
-
+                  const SizedBox(height: 5),
                   const Text(
                     'سامانه مدیریت اجراها و رزرو مراسم',
-                    style: TextStyle(
-                      color: goldLight,
-                      fontSize: 15,
-                    ),
+                    style: TextStyle(color: goldLight, fontSize: 13),
                   ),
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 22),
-
-                  // کارت خوشامدگویی عضو
+                  // کارت خوشامدگویی
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    height: 76,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFF302316),
-                          Color(0xFF17120D),
-                        ],
+                        colors: [Color(0xFF302316), Color(0xFF17120D)],
                       ),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: gold.withOpacity(0.8),
-                      ),
+                      borderRadius: BorderRadius.circular(19),
+                      border: Border.all(color: gold.withOpacity(0.8)),
                     ),
                     child: const Row(
                       children: [
                         CircleAvatar(
-                          radius: 27,
+                          radius: 22,
                           backgroundColor: gold,
                           child: Icon(
                             Icons.person,
                             color: Colors.black,
-                            size: 32,
+                            size: 27,
                           ),
                         ),
-                        SizedBox(width: 14),
+                        SizedBox(width: 12),
                         Expanded(
                           child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 'خوش آمدید',
                                 style: TextStyle(
                                   color: gold,
-                                  fontSize: 18,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              SizedBox(height: 5),
+                              SizedBox(height: 3),
                               Text(
                                 'عضو ارکستر آوای کویر',
                                 style: TextStyle(
                                   color: Colors.white70,
-                                  fontSize: 13,
+                                  fontSize: 12,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        Icon(
-                          Icons.chevron_left,
-                          color: gold,
-                          size: 30,
-                        ),
+                        Icon(Icons.chevron_left, color: gold, size: 25),
                       ],
                     ),
                   ),
 
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 14),
 
                   // منوی اصلی
                   GridView.builder(
@@ -547,20 +514,20 @@ class HomeScreen extends StatelessWidget {
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                      childAspectRatio: 1.12,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1.55,
                     ),
                     itemBuilder: (context, index) {
                       final item = items[index];
 
                       return InkWell(
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(19),
                         onTap: () {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                '${item['title']} به زودی فعال می‌شود',
+                                '${item['title']} در مرحله بعد فعال می‌شود',
                               ),
                             ),
                           );
@@ -575,18 +542,10 @@ class HomeScreen extends StatelessWidget {
                                 Color(0xFF151311),
                               ],
                             ),
-                            borderRadius: BorderRadius.circular(22),
+                            borderRadius: BorderRadius.circular(19),
                             border: Border.all(
                               color: gold.withOpacity(0.8),
-                              width: 1.1,
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: gold.withOpacity(0.08),
-                                blurRadius: 12,
-                                spreadRadius: 1,
-                              ),
-                            ],
                           ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -594,16 +553,15 @@ class HomeScreen extends StatelessWidget {
                               Icon(
                                 item['icon'] as IconData,
                                 color: gold,
-                                size: 43,
+                                size: 34,
                               ),
-                              const SizedBox(height: 15),
+                              const SizedBox(height: 7),
                               Text(
                                 item['title'] as String,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
+                                  fontSize: 13,
                                 ),
                               ),
                             ],
@@ -613,81 +571,47 @@ class HomeScreen extends StatelessWidget {
                     },
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 14),
 
-                  // آخرین رزرو
+                  // آخرین رزروها
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(13),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFF302316),
-                          Color(0xFF17120D),
-                        ],
+                        colors: [Color(0xFF302316), Color(0xFF17120D)],
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: gold.withOpacity(0.75),
-                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: gold.withOpacity(0.8)),
                     ),
-                    child: Column(
+                    child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
-                            Icon(
-                              Icons.music_note,
-                              color: gold,
-                              size: 25,
-                            ),
-                            SizedBox(width: 8),
+                            Icon(Icons.music_note, color: gold, size: 22),
+                            SizedBox(width: 7),
                             Text(
                               'آخرین رزروها',
                               style: TextStyle(
                                 color: gold,
-                                fontSize: 17,
+                                fontSize: 16,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             Spacer(),
-                            Icon(
-                              Icons.chevron_left,
-                              color: gold,
-                            ),
+                            Icon(Icons.chevron_left, color: gold),
                           ],
                         ),
-
-                        const Divider(color: Colors.white24),
-
-                        const Text(
+                        Divider(color: Colors.white24),
+                        Text(
                           'هنوز رزروی ثبت نشده است',
                           style: TextStyle(
                             color: Colors.white70,
-                            fontSize: 14,
-                          ),
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        const Text(
-                          'پس از اتصال سامانه رزرو، آخرین مراسم‌ها و مبالغ اینجا نمایش داده می‌شوند.',
-                          style: TextStyle(
-                            color: Colors.white54,
-                            fontSize: 12,
+                            fontSize: 13,
                           ),
                         ),
                       ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 25),
-
-                  const Text(
-                    'مراسمات آوای کویر',
-                    style: TextStyle(
-                      color: gold,
-                      fontSize: 13,
                     ),
                   ),
                 ],
