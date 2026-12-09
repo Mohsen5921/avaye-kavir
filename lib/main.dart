@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -9,6 +12,7 @@ const Color gold = Color(0xFFFFC247);
 const Color goldLight = Color(0xFFFFD77A);
 const Color dark = Color(0xFF080808);
 const Color panel = Color(0xFF191613);
+const String apiBaseUrl = 'https://avakv.ir/avaye-kavir-api';
 
 class AvayeKavirApp extends StatelessWidget {
   const AvayeKavirApp({super.key});
@@ -27,21 +31,17 @@ class AvayeKavirApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
       ),
-      builder: (context, child) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: child!,
-        );
-      },
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child!,
+      ),
       home: const LoginScreen(),
     );
   }
 }
 
-// لوگوی اصلی برنامه
 class LogoView extends StatelessWidget {
   final double size;
-
   const LogoView({super.key, required this.size});
 
   @override
@@ -52,19 +52,16 @@ class LogoView extends StatelessWidget {
       child: Image.asset(
         'assets/images/logo.png',
         fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) {
-          return Icon(
-            Icons.music_note,
-            color: gold,
-            size: size * 0.55,
-          );
-        },
+        errorBuilder: (context, error, stackTrace) => Icon(
+          Icons.music_note,
+          color: gold,
+          size: size * 0.55,
+        ),
       ),
     );
   }
 }
 
-// پس زمینه تزئینی موسیقی
 class MusicDecoration extends StatelessWidget {
   const MusicDecoration({super.key});
 
@@ -90,7 +87,6 @@ class MusicPainter extends CustomPainter {
     for (int i = 0; i < 5; i++) {
       final path = Path();
       final y = size.height * 0.75 + i * 9.0;
-
       path.moveTo(-20, y + 35);
       path.cubicTo(
         size.width * 0.25,
@@ -100,16 +96,11 @@ class MusicPainter extends CustomPainter {
         size.width + 20,
         y - 25,
       );
-
       canvas.drawPath(path, paint);
     }
 
-    final textPainter = TextPainter(
-      textDirection: TextDirection.ltr,
-    );
-
-    final notes = ['♫', '♪', '♬', '♪', '♫'];
-
+    final textPainter = TextPainter(textDirection: TextDirection.ltr);
+    const notes = ['♫', '♪', '♬', '♪', '♫'];
     for (int i = 0; i < notes.length; i++) {
       textPainter.text = TextSpan(
         text: notes[i],
@@ -118,7 +109,6 @@ class MusicPainter extends CustomPainter {
           fontSize: 27 + (i % 2) * 10,
         ),
       );
-
       textPainter.layout();
       textPainter.paint(
         canvas,
@@ -129,12 +119,10 @@ class MusicPainter extends CustomPainter {
       );
     }
 
-    // خطوط افق و کویر
     final dunePaint = Paint()
       ..color = gold.withOpacity(0.16)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
-
     final dune = Path()
       ..moveTo(0, size.height * 0.94)
       ..quadraticBezierTo(
@@ -149,7 +137,6 @@ class MusicPainter extends CustomPainter {
         size.width,
         size.height * 0.89,
       );
-
     canvas.drawPath(dune, dunePaint);
   }
 
@@ -157,7 +144,6 @@ class MusicPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-// صفحه ورود
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -168,26 +154,78 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final usernameController = TextEditingController();
   final passwordController = TextEditingController();
-
   bool rememberMe = true;
   bool hidePassword = true;
+  bool isLoading = false;
 
-  void login() {
-    if (usernameController.text.trim().isEmpty ||
-        passwordController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('نام کاربری و رمز عبور را وارد کنید'),
-        ),
-      );
+  Future<void> login() async {
+    final username = usernameController.text.trim();
+    final password = passwordController.text;
+
+    if (username.isEmpty || password.isEmpty) {
+      _showMessage('نام کاربری و رمز عبور را وارد کنید');
       return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const HomeScreen(),
-      ),
+    setState(() => isLoading = true);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client
+          .postUrl(Uri.parse('$apiBaseUrl/login.php'))
+          .timeout(const Duration(seconds: 20));
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.write(jsonEncode({
+        'username': username,
+        'password': password,
+      }));
+
+      final response = await request.close().timeout(
+            const Duration(seconds: 20),
+          );
+      final responseText = await utf8.decoder.bind(response).join();
+      final decoded = jsonDecode(responseText);
+      if (decoded is! Map) {
+        throw const FormatException('پاسخ سرور معتبر نیست');
+      }
+      final data = Map<String, dynamic>.from(decoded);
+
+      if (!mounted) return;
+      if (response.statusCode == 200 && data['success'] == true) {
+        final token = data['token']?.toString() ?? '';
+        final rawUser = data['user'];
+        if (token.isEmpty || rawUser is! Map) {
+          throw const FormatException('اطلاعات ورود ناقص است');
+        }
+        final user = Map<String, dynamic>.from(rawUser);
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => HomeScreen(user: user, token: token),
+          ),
+        );
+      } else {
+        _showMessage(data['message']?.toString() ?? 'ورود انجام نشد');
+      }
+    } on TimeoutException {
+      if (mounted) _showMessage('زمان اتصال به سرور تمام شد');
+    } on SocketException {
+      if (mounted) _showMessage('اتصال اینترنت را بررسی کنید');
+    } on FormatException {
+      if (mounted) _showMessage('پاسخ دریافتی از سرور قابل خواندن نیست');
+    } catch (_) {
+      if (mounted) _showMessage('خطا در ارتباط با سرور. دوباره تلاش کنید.');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -203,142 +241,125 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          const Positioned.fill(
-            child: MusicDecoration(),
-          ),
+          const Positioned.fill(child: MusicDecoration()),
           SafeArea(
             child: LayoutBuilder(
-              builder: (context, constraints) {
-                return SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight,
+              builder: (context, constraints) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 20,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 28,
-                        vertical: 20,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const SizedBox(height: 12),
-
-                          const LogoView(size: 210),
-
-                          const SizedBox(height: 8),
-
-                          const Text(
-                            'مراسمات آوای کویر',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const SizedBox(height: 12),
+                        const LogoView(size: 210),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'مراسمات آوای کویر',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: gold,
+                            fontSize: 27,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'سامانه مدیریت اجراها و رزرو مراسم',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: goldLight, fontSize: 15),
+                        ),
+                        const SizedBox(height: 38),
+                        _loginField(
+                          controller: usernameController,
+                          label: 'نام کاربری',
+                          icon: Icons.person_outline,
+                        ),
+                        const SizedBox(height: 18),
+                        _loginField(
+                          controller: passwordController,
+                          label: 'رمز عبور',
+                          icon: Icons.lock_outline,
+                          obscure: hidePassword,
+                          suffix: IconButton(
+                            onPressed: () => setState(
+                              () => hidePassword = !hidePassword,
+                            ),
+                            icon: Icon(
+                              hidePassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
                               color: gold,
-                              fontSize: 27,
-                              fontWeight: FontWeight.bold,
                             ),
                           ),
-
-                          const SizedBox(height: 8),
-
-                          const Text(
-                            'سامانه مدیریت اجراها و رزرو مراسم',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: goldLight,
-                              fontSize: 15,
-                            ),
-                          ),
-
-                          const SizedBox(height: 38),
-
-                          _loginField(
-                            controller: usernameController,
-                            label: 'نام کاربری',
-                            icon: Icons.person_outline,
-                          ),
-
-                          const SizedBox(height: 18),
-
-                          _loginField(
-                            controller: passwordController,
-                            label: 'رمز عبور',
-                            icon: Icons.lock_outline,
-                            obscure: hidePassword,
-                            suffix: IconButton(
-                              onPressed: () {
-                                setState(() {
-                                  hidePassword = !hidePassword;
-                                });
-                              },
-                              icon: Icon(
-                                hidePassword
-                                    ? Icons.visibility_off
-                                    : Icons.visibility,
-                                color: gold,
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Checkbox(
+                              value: rememberMe,
+                              activeColor: gold,
+                              checkColor: Colors.black,
+                              onChanged: (value) => setState(
+                                () => rememberMe = value ?? false,
                               ),
                             ),
-                          ),
-
-                          const SizedBox(height: 14),
-
-                          Row(
-                            children: [
-                              Checkbox(
-                                value: rememberMe,
-                                activeColor: gold,
-                                checkColor: Colors.black,
-                                onChanged: (value) {
-                                  setState(() {
-                                    rememberMe = value ?? false;
-                                  });
-                                },
+                            const Text(
+                              'مرا به خاطر بسپار',
+                              style: TextStyle(fontSize: 14),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 15),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 58,
+                          child: ElevatedButton(
+                            onPressed: isLoading ? null : login,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: gold,
+                              foregroundColor: Colors.black,
+                              disabledBackgroundColor: gold.withOpacity(0.55),
+                              elevation: 8,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(30),
                               ),
-                              const Text(
-                                'مرا به خاطر بسپار',
-                                style: TextStyle(fontSize: 14),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 15),
-
-                          SizedBox(
-                            width: double.infinity,
-                            height: 58,
-                            child: ElevatedButton(
-                              onPressed: login,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: gold,
-                                foregroundColor: Colors.black,
-                                elevation: 8,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(30),
-                                ),
-                              ),
-                              child: const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    'ورود',
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
+                            ),
+                            child: isLoading
+                                ? const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: Colors.black,
                                     ),
+                                  )
+                                : const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        'ورود',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      SizedBox(width: 12),
+                                      Icon(Icons.login),
+                                    ],
                                   ),
-                                  SizedBox(width: 12),
-                                  Icon(Icons.login),
-                                ],
-                              ),
-                            ),
                           ),
-
-                          const SizedBox(height: 145),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 145),
+                      ],
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ),
         ],
@@ -367,28 +388,28 @@ class _LoginScreenState extends State<LoginScreen> {
         fillColor: panel.withOpacity(0.85),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(35),
-          borderSide: BorderSide(
-            color: gold.withOpacity(0.75),
-          ),
+          borderSide: BorderSide(color: gold.withOpacity(0.75)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(35),
-          borderSide: const BorderSide(
-            color: gold,
-            width: 2,
-          ),
+          borderSide: const BorderSide(color: gold, width: 2),
         ),
       ),
     );
   }
 }
 
-// صفحه اصلی
-
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  final Map<String, dynamic> user;
+  final String token;
 
-  final List<Map<String, dynamic>> items = const [
+  const HomeScreen({
+    super.key,
+    required this.user,
+    required this.token,
+  });
+
+  static const List<Map<String, dynamic>> items = [
     {'title': 'ثبت رزرو جدید', 'icon': Icons.add_box_outlined},
     {'title': 'تقویم اجراها', 'icon': Icons.calendar_month},
     {'title': 'مشاهده رزروها', 'icon': Icons.receipt_long},
@@ -397,8 +418,56 @@ class HomeScreen extends StatelessWidget {
     {'title': 'تنظیمات', 'icon': Icons.settings},
   ];
 
+  Future<void> _logout(BuildContext context) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client
+          .postUrl(Uri.parse('$apiBaseUrl/logout.php'))
+          .timeout(const Duration(seconds: 20));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(
+            const Duration(seconds: 20),
+          );
+      final responseText = await utf8.decoder.bind(response).join();
+      final data = jsonDecode(responseText);
+      if (response.statusCode == 200 &&
+          data is Map &&
+          data['success'] == true) {
+        if (!context.mounted) return;
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (route) => false,
+        );
+      } else if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('خروج از حساب انجام نشد')),
+        );
+      }
+    } on TimeoutException {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('زمان اتصال به سرور تمام شد')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
+        );
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final fullName = user['full_name']?.toString() ?? 'کاربر';
+    final role = user['role']?.toString() == 'admin' ? 'مدیر اصلی' : 'عضو ارکستر';
+
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 52,
@@ -415,15 +484,9 @@ class HomeScreen extends StatelessWidget {
         centerTitle: true,
         actions: [
           IconButton(
+            tooltip: 'خروج از حساب',
             icon: const Icon(Icons.logout, color: gold),
-            onPressed: () {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const LoginScreen(),
-                ),
-              );
-            },
+            onPressed: () => _logout(context),
           ),
         ],
       ),
@@ -451,8 +514,6 @@ class HomeScreen extends StatelessWidget {
                     style: TextStyle(color: goldLight, fontSize: 13),
                   ),
                   const SizedBox(height: 14),
-
-                  // کارت خوشامدگویی
                   Container(
                     height: 76,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -463,35 +524,33 @@ class HomeScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(19),
                       border: Border.all(color: gold.withOpacity(0.8)),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
-                        CircleAvatar(
+                        const CircleAvatar(
                           radius: 22,
                           backgroundColor: gold,
-                          child: Icon(
-                            Icons.person,
-                            color: Colors.black,
-                            size: 27,
-                          ),
+                          child: Icon(Icons.person, color: Colors.black, size: 27),
                         ),
-                        SizedBox(width: 12),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'خوش آمدید',
-                                style: TextStyle(
+                                'خوش آمدید، $fullName',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
                                   color: gold,
-                                  fontSize: 16,
+                                  fontSize: 15,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              SizedBox(height: 3),
+                              const SizedBox(height: 3),
                               Text(
-                                'عضو ارکستر آوای کویر',
-                                style: TextStyle(
+                                role,
+                                style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
                                 ),
@@ -499,14 +558,11 @@ class HomeScreen extends StatelessWidget {
                             ],
                           ),
                         ),
-                        Icon(Icons.chevron_left, color: gold, size: 25),
+                        const Icon(Icons.chevron_left, color: gold, size: 25),
                       ],
                     ),
                   ),
-
                   const SizedBox(height: 14),
-
-                  // منوی اصلی
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -520,7 +576,6 @@ class HomeScreen extends StatelessWidget {
                     ),
                     itemBuilder: (context, index) {
                       final item = items[index];
-
                       return InkWell(
                         borderRadius: BorderRadius.circular(19),
                         onTap: () {
@@ -543,9 +598,7 @@ class HomeScreen extends StatelessWidget {
                               ],
                             ),
                             borderRadius: BorderRadius.circular(19),
-                            border: Border.all(
-                              color: gold.withOpacity(0.8),
-                            ),
+                            border: Border.all(color: gold.withOpacity(0.8)),
                           ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -570,10 +623,7 @@ class HomeScreen extends StatelessWidget {
                       );
                     },
                   ),
-
                   const SizedBox(height: 14),
-
-                  // آخرین رزروها
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(13),
@@ -606,10 +656,7 @@ class HomeScreen extends StatelessWidget {
                         Divider(color: Colors.white24),
                         Text(
                           'هنوز رزروی ثبت نشده است',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: Colors.white70, fontSize: 13),
                         ),
                       ],
                     ),
