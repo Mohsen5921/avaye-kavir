@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const AvayeKavirApp());
 }
 
@@ -13,6 +15,15 @@ const Color goldLight = Color(0xFFFFD77A);
 const Color dark = Color(0xFF080808);
 const Color panel = Color(0xFF191613);
 const String apiBaseUrl = 'https://avakv.ir/avaye-kavir-api';
+
+const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+const String _sessionTokenKey = 'avk_session_token';
+const String _sessionUserKey = 'avk_session_user';
+
+Future<void> _clearSavedSession() async {
+  await _secureStorage.delete(key: _sessionTokenKey);
+  await _secureStorage.delete(key: _sessionUserKey);
+}
 
 class AvayeKavirApp extends StatelessWidget {
   const AvayeKavirApp({super.key});
@@ -35,8 +46,61 @@ class AvayeKavirApp extends StatelessWidget {
         textDirection: TextDirection.rtl,
         child: child!,
       ),
-      home: const LoginScreen(),
+      home: const SessionGate(),
     );
+  }
+}
+
+class SessionGate extends StatefulWidget {
+  const SessionGate({super.key});
+
+  @override
+  State<SessionGate> createState() => _SessionGateState();
+}
+
+class _SessionGateState extends State<SessionGate> {
+  bool _loading = true;
+  String? _token;
+  Map<String, dynamic>? _user;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    try {
+      final token = await _secureStorage.read(key: _sessionTokenKey);
+      final userJson = await _secureStorage.read(key: _sessionUserKey);
+      if (token != null && token.isNotEmpty && userJson != null) {
+        final decoded = jsonDecode(userJson);
+        if (decoded is Map) {
+          _token = token;
+          _user = Map<String, dynamic>.from(decoded);
+        } else {
+          await _clearSavedSession();
+        }
+      }
+    } catch (_) {
+      // If secure storage cannot be read, fail closed and ask the user to sign in.
+      try { await _clearSavedSession(); } catch (_) {}
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        backgroundColor: dark,
+        body: Center(child: CircularProgressIndicator(color: gold)),
+      );
+    }
+    if (_token != null && _user != null) {
+      return HomeScreen(user: _user!, token: _token!);
+    }
+    return const LoginScreen();
   }
 }
 
@@ -200,6 +264,22 @@ class _LoginScreenState extends State<LoginScreen> {
           throw const FormatException('اطلاعات ورود ناقص است');
         }
         final user = Map<String, dynamic>.from(rawUser);
+        try {
+          if (rememberMe) {
+            await _secureStorage.write(key: _sessionTokenKey, value: token);
+            await _secureStorage.write(
+              key: _sessionUserKey,
+              value: jsonEncode(user),
+            );
+          } else {
+            await _clearSavedSession();
+          }
+        } catch (_) {
+          if (mounted) {
+            _showMessage('ورود انجام شد، اما ذخیره امن نشست ممکن نشد.');
+          }
+        }
+        if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
@@ -420,48 +500,36 @@ class HomeScreen extends StatelessWidget {
 
   Future<void> _logout(BuildContext context) async {
     final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
+      ..connectionTimeout = const Duration(seconds: 5);
+
+    // Always end the local session, even if the server is temporarily unavailable.
     try {
       final request = await client
           .postUrl(Uri.parse('$apiBaseUrl/logout.php'))
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 7));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(
-            const Duration(seconds: 20),
-          );
-      final responseText = await utf8.decoder.bind(response).join();
-      final data = jsonDecode(responseText);
-      if (response.statusCode == 200 &&
-          data is Map &&
-          data['success'] == true) {
-        if (!context.mounted) return;
+        const Duration(seconds: 7),
+      );
+      await utf8.decoder.bind(response).join();
+    } catch (_) {
+      // Local logout must not be blocked by a network/API error.
+    } finally {
+      client.close(force: true);
+      try {
+        await _clearSavedSession();
+      } catch (_) {}
+      if (context.mounted) {
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const LoginScreen()),
           (route) => false,
         );
-      } else if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('خروج از حساب انجام نشد')),
-        );
       }
-    } on TimeoutException {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('زمان اتصال به سرور تمام شد')),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
-        );
-      }
-    } finally {
-      client.close(force: true);
     }
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -566,6 +634,8 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 14),
+                  DashboardReservationCounters(token: token),
                   const SizedBox(height: 14),
                   GridView.builder(
                     shrinkWrap: true,
@@ -2200,6 +2270,52 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
     }
   }
 
+  Future<void> _delete(Map<String, dynamic> item) async {
+    if (widget.user['role']?.toString() != 'admin') return;
+    final id = int.tryParse(item['id']?.toString() ?? '');
+    if (id == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text('حذف قطعی رزرو', style: TextStyle(color: Colors.redAccent)),
+        content: Text(
+          'رزرو «${item['event_title'] ?? ''}» برای همیشه از سوابق حذف شود؟ این کار برگشت‌پذیر نیست.',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف قطعی'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final result = await _appApiRequest(
+        path: 'reservations.php',
+        method: 'POST',
+        token: widget.token,
+        body: {'action': 'delete', 'id': id},
+      );
+      if (!mounted) return;
+      _showAppMessage(context, result['message']?.toString() ?? 'رزرو حذف شد.');
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        _showAppMessage(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+    }
+  }
+
   Widget _moneyLine(String label, dynamic value) {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -2275,6 +2391,7 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                       itemBuilder: (context, index) {
                         final item = _items[index];
                         final confirmed = item['status']?.toString() == 'confirmed';
+                        final isAdmin = widget.user['role']?.toString() == 'admin';
                         final canManage = _canManage(item) && confirmed;
                         return Container(
                           padding: const EdgeInsets.all(14),
@@ -2320,23 +2437,33 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                                 const SizedBox(height: 8),
                                 Text('توضیحات: ${item['description']}', style: const TextStyle(color: Colors.white70)),
                               ],
-                              if (canManage) ...[
+                              if (canManage || isAdmin) ...[
                                 const Divider(color: Colors.white24, height: 18),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
+                                Wrap(
+                                  alignment: WrapAlignment.end,
+                                  spacing: 4,
                                   children: [
-                                    TextButton.icon(
-                                      onPressed: () => _openForm(item),
-                                      icon: const Icon(Icons.edit, size: 18),
-                                      label: const Text('ویرایش'),
-                                      style: TextButton.styleFrom(foregroundColor: gold),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () => _cancel(item),
-                                      icon: const Icon(Icons.cancel_outlined, size: 18),
-                                      label: const Text('لغو رزرو'),
-                                      style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-                                    ),
+                                    if (canManage)
+                                      TextButton.icon(
+                                        onPressed: () => _openForm(item),
+                                        icon: const Icon(Icons.edit, size: 18),
+                                        label: const Text('ویرایش'),
+                                        style: TextButton.styleFrom(foregroundColor: gold),
+                                      ),
+                                    if (canManage)
+                                      TextButton.icon(
+                                        onPressed: () => _cancel(item),
+                                        icon: const Icon(Icons.cancel_outlined, size: 18),
+                                        label: const Text('لغو رزرو'),
+                                        style: TextButton.styleFrom(foregroundColor: Colors.orangeAccent),
+                                      ),
+                                    if (isAdmin)
+                                      TextButton.icon(
+                                        onPressed: () => _delete(item),
+                                        icon: const Icon(Icons.delete_forever, size: 18),
+                                        label: const Text('حذف قطعی'),
+                                        style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                                      ),
                                   ],
                                 ),
                               ],
@@ -2813,6 +2940,135 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class DashboardReservationCounters extends StatefulWidget {
+  final String token;
+
+  const DashboardReservationCounters({super.key, required this.token});
+
+  @override
+  State<DashboardReservationCounters> createState() =>
+      _DashboardReservationCountersState();
+}
+
+class _DashboardReservationCountersState
+    extends State<DashboardReservationCounters> {
+  bool _loading = true;
+  String? _error;
+  int _reservedCount = 0;
+  int _pastCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await _appApiRequest(
+        path: 'reservations.php',
+        method: 'GET',
+        token: widget.token,
+      );
+      final raw = data['reservations'];
+      if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
+
+      final today = DateTime.now();
+      final todayOnly = DateTime(today.year, today.month, today.day);
+      var reserved = 0;
+      var past = 0;
+      for (final value in raw) {
+        if (value is! Map) continue;
+        final item = Map<String, dynamic>.from(value);
+        if (item['status']?.toString() != 'confirmed') continue;
+        reserved++;
+        final dateText = item['event_date']?.toString() ?? '';
+        final eventDate = DateTime.tryParse(dateText.length >= 10
+            ? dateText.substring(0, 10)
+            : dateText);
+        if (eventDate != null && eventDate.isBefore(todayOnly)) past++;
+      }
+      if (!mounted) return;
+      setState(() {
+        _reservedCount = reserved;
+        _pastCount = past;
+        _loading = false;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Widget _counterCard(String title, int value, IconData icon) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        decoration: BoxDecoration(
+          color: panel.withOpacity(0.96),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: gold.withOpacity(0.65)),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: gold, size: 25),
+            const SizedBox(height: 6),
+            Text(
+              _loading ? '—' : _faDigits(value.toString()),
+              style: const TextStyle(color: gold, fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 3),
+            Text(title, textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            _counterCard('مراسمات رزروشده', _reservedCount, Icons.event_available),
+            const SizedBox(width: 10),
+            _counterCard('مراسمات گذشته', _pastCount, Icons.history),
+          ],
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 5),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('به‌روزرسانی شمارنده‌ها'),
+              style: TextButton.styleFrom(foregroundColor: gold),
+            ),
+          ),
+        ] else ...[
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              tooltip: 'به‌روزرسانی آمار',
+              onPressed: _load,
+              icon: const Icon(Icons.refresh, color: Colors.white54, size: 18),
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
