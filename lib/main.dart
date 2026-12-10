@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 Future<void> main() async {
@@ -70,23 +71,66 @@ class _SessionGateState extends State<SessionGate> {
   }
 
   Future<void> _restoreSession() async {
+    HttpClient? client;
     try {
       final token = await _secureStorage.read(key: _sessionTokenKey);
       final userJson = await _secureStorage.read(key: _sessionUserKey);
-      if (token != null && token.isNotEmpty && userJson != null) {
-        final decoded = jsonDecode(userJson);
-        if (decoded is Map) {
-          _token = token;
-          _user = Map<String, dynamic>.from(decoded);
-        } else {
+      if (token == null || token.isEmpty || userJson == null) {
+        await _clearSavedSession();
+        return;
+      }
+
+      final decoded = jsonDecode(userJson);
+      if (decoded is! Map) {
+        await _clearSavedSession();
+        return;
+      }
+
+      // Keep the encrypted local session available if the phone is temporarily offline.
+      _token = token;
+      _user = Map<String, dynamic>.from(decoded);
+
+      // Validate the saved token when the server is reachable. A revoked or expired
+      // token must not keep an account open on this device.
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+      try {
+        final request = await client
+            .getUrl(Uri.parse('$apiBaseUrl/me.php'))
+            .timeout(const Duration(seconds: 8));
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        final response = await request.close().timeout(
+          const Duration(seconds: 8),
+        );
+        final responseText = await utf8.decoder.bind(response).join();
+        final responseData = jsonDecode(responseText);
+
+        if (response.statusCode == 401 || response.statusCode == 403) {
           await _clearSavedSession();
+          _token = null;
+          _user = null;
+        } else if (response.statusCode == 200 &&
+            responseData is Map &&
+            responseData['success'] == true &&
+            responseData['user'] is Map) {
+          _user = Map<String, dynamic>.from(responseData['user'] as Map);
+          await _secureStorage.write(
+            key: _sessionUserKey,
+            value: jsonEncode(_user),
+          );
         }
+      } catch (_) {
+        // No internet/server response: keep the encrypted local session and retry
+        // the API when the user opens an online feature.
       }
     } catch (_) {
-      // If secure storage cannot be read, fail closed and ask the user to sign in.
       try { await _clearSavedSession(); } catch (_) {}
+      _token = null;
+      _user = null;
+    } finally {
+      client?.close(force: true);
+      if (mounted) setState(() => _loading = false);
     }
-    if (mounted) setState(() => _loading = false);
   }
 
   @override
@@ -1798,15 +1842,85 @@ class _JalaliDatePickerDialogState extends State<_JalaliDatePickerDialog> {
   }
 }
 
-String _displayMoney(dynamic value) {
-  final number = double.tryParse(value?.toString() ?? '') ?? 0;
-  final rounded = number.toStringAsFixed(0);
-  final chars = rounded.split('').reversed.toList();
-  final grouped = <String>[];
-  for (var i = 0; i < chars.length; i += 3) {
-    grouped.add(chars.skip(i).take(3).toList().reversed.join());
+String _normalizeAmountText(String input) {
+  const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+  const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+  final buffer = StringBuffer();
+  var decimalUsed = false;
+
+  for (final rune in input.runes) {
+    final char = String.fromCharCode(rune);
+    final persianIndex = persianDigits.indexOf(char);
+    final arabicIndex = arabicDigits.indexOf(char);
+
+    if (persianIndex >= 0) {
+      buffer.write(persianIndex);
+    } else if (arabicIndex >= 0) {
+      buffer.write(arabicIndex);
+    } else if (char.codeUnitAt(0) >= 48 && char.codeUnitAt(0) <= 57) {
+      buffer.write(char);
+    } else if ((char == '.' || char == '٫') && !decimalUsed) {
+      buffer.write('.');
+      decimalUsed = true;
+    }
+    // Thousands separators, spaces, currency labels and other characters
+    // are intentionally omitted from the numeric value.
   }
-  return _faDigits(grouped.reversed.join(','));
+  return buffer.toString();
+}
+
+String _groupAmountText(String input) {
+  final normalized = _normalizeAmountText(input);
+  if (normalized.isEmpty) return '';
+
+  final hasDecimal = normalized.contains('.');
+  final parts = normalized.split('.');
+  final integerPart = parts.first;
+  final decimalPart = parts.length > 1 ? parts[1] : '';
+  final chars = integerPart.split('').reversed.toList();
+  final groups = <String>[];
+
+  for (var i = 0; i < chars.length; i += 3) {
+    groups.add(chars.skip(i).take(3).toList().reversed.join());
+  }
+
+  final groupedInteger = groups.reversed.join(',');
+  return hasDecimal ? '$groupedInteger.$decimalPart' : groupedInteger;
+}
+
+class ThousandsSeparatorInputFormatter extends TextInputFormatter {
+  const ThousandsSeparatorInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final rawText = newValue.text;
+    final safeOffset = newValue.selection.extentOffset
+        .clamp(0, rawText.length)
+        .toInt();
+    final normalized = _normalizeAmountText(rawText);
+    final normalizedPrefix = _normalizeAmountText(
+      rawText.substring(0, safeOffset),
+    );
+    final formatted = _faDigits(_groupAmountText(normalized));
+    final formattedPrefix = _faDigits(_groupAmountText(normalizedPrefix));
+    final cursor = formattedPrefix.length.clamp(0, formatted.length).toInt();
+
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: cursor),
+      composing: TextRange.empty,
+    );
+  }
+}
+
+String _displayMoney(dynamic value) {
+  final normalized = _normalizeAmountText(value?.toString() ?? '0');
+  final number = double.tryParse(normalized) ?? 0;
+  final rounded = number.toStringAsFixed(0);
+  return _faDigits(_groupAmountText(rounded));
 }
 
 InputDecoration _appFieldDecoration(String label, {String? hint}) {
@@ -1879,10 +1993,10 @@ class _ReservationFormScreenState extends State<ReservationFormScreen> {
       text: item?['end_time']?.toString() ?? '20:00',
     );
     _contractController = TextEditingController(
-      text: item?['contract_amount']?.toString() ?? '0',
+      text: _groupAmountText(item?['contract_amount']?.toString() ?? '0'),
     );
     _depositController = TextEditingController(
-      text: item?['deposit_amount']?.toString() ?? '0',
+      text: _groupAmountText(item?['deposit_amount']?.toString() ?? '0'),
     );
     _descriptionController = TextEditingController(
       text: item?['description']?.toString() ?? '',
@@ -1950,7 +2064,7 @@ class _ReservationFormScreenState extends State<ReservationFormScreen> {
       value == null || value.trim().isEmpty ? 'این قسمت الزامی است' : null;
 
   String? _validateAmount(String? value) {
-    final parsed = double.tryParse((value ?? '').trim());
+    final parsed = double.tryParse(_normalizeAmountText(value ?? ''));
     if (parsed == null || parsed < 0) return 'مبلغ معتبر وارد کنید';
     return null;
   }
@@ -1968,8 +2082,14 @@ class _ReservationFormScreenState extends State<ReservationFormScreen> {
       _showAppMessage(context, 'ساعت پایان باید بعد از ساعت شروع باشد.');
       return;
     }
-    final contract = double.tryParse(_contractController.text.trim()) ?? 0;
-    final deposit = double.tryParse(_depositController.text.trim()) ?? 0;
+    final contract = double.tryParse(
+          _normalizeAmountText(_contractController.text),
+        ) ??
+        0;
+    final deposit = double.tryParse(
+          _normalizeAmountText(_depositController.text),
+        ) ??
+        0;
     if (deposit > contract) {
       _showAppMessage(context, 'بیعانه نمی‌تواند از مبلغ قرارداد بیشتر باشد.');
       return;
@@ -2023,13 +2143,22 @@ class _ReservationFormScreenState extends State<ReservationFormScreen> {
     int maxLines = 1,
     String? Function(String?)? validator,
   }) {
+    final isAmountField = identical(controller, _contractController) ||
+        identical(controller, _depositController);
+
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      inputFormatters: isAmountField
+          ? const [ThousandsSeparatorInputFormatter()]
+          : null,
       maxLines: maxLines,
       validator: validator,
       style: const TextStyle(color: Colors.white),
-      decoration: _appFieldDecoration(label),
+      decoration: _appFieldDecoration(label).copyWith(
+        helperText: isAmountField ? 'مبلغ به‌صورت سه‌رقم‌سه‌رقم جدا می‌شود.' : null,
+        helperStyle: const TextStyle(color: goldLight, fontSize: 11),
+      ),
     );
   }
 
