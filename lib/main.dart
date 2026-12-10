@@ -536,7 +536,6 @@ class HomeScreen extends StatelessWidget {
   static const List<Map<String, dynamic>> items = [
     {'title': 'ثبت رزرو جدید', 'icon': Icons.add_box_outlined},
     {'title': 'تقویم اجراها', 'icon': Icons.calendar_month},
-    {'title': 'مشاهده رزروها', 'icon': Icons.receipt_long},
     {'title': 'اعضای ارکستر', 'icon': Icons.groups},
     {'title': 'گزارش‌ها', 'icon': Icons.bar_chart},
     {'title': 'تنظیمات', 'icon': Icons.settings},
@@ -679,7 +678,9 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  DashboardReservationCounters(token: token),
+                  LatestReservationsPreview(token: token, user: user),
+                  const SizedBox(height: 14),
+                  DashboardReservationCounters(token: token, user: user),
                   const SizedBox(height: 14),
                   GridView.builder(
                     shrinkWrap: true,
@@ -708,9 +709,6 @@ class HomeScreen extends StatelessWidget {
                               break;
                             case 'تقویم اجراها':
                               destination = CalendarScreen(token: token, user: user);
-                              break;
-                            case 'مشاهده رزروها':
-                              destination = ReservationsScreen(token: token, user: user);
                               break;
                             case 'اعضای ارکستر':
                               destination = MembersScreen(token: token);
@@ -765,8 +763,6 @@ class HomeScreen extends StatelessWidget {
                       );
                     },
                   ),
-                  const SizedBox(height: 14),
-                  LatestReservationsPreview(token: token, user: user),
                 ],
               ),
             ),
@@ -1681,6 +1677,37 @@ String _displayDate(String value) {
   }
 }
 
+
+DateTime? _reservationDateTime(
+  Map<String, dynamic> item, {
+  required String timeField,
+}) {
+  final rawDate = item['event_date']?.toString() ?? '';
+  if (rawDate.length < 10) return null;
+  final date = rawDate.substring(0, 10);
+  var time = item[timeField]?.toString() ?? '';
+  if (time.isEmpty) {
+    time = timeField == 'end_time' ? '23:59:59' : '00:00:00';
+  } else if (time.length == 5) {
+    time = '$time:00';
+  }
+  return DateTime.tryParse('${date}T$time');
+}
+
+DateTime? _reservationStartDateTime(Map<String, dynamic> item) =>
+    _reservationDateTime(item, timeField: 'start_time');
+
+DateTime? _reservationEndDateTime(Map<String, dynamic> item) =>
+    _reservationDateTime(item, timeField: 'end_time');
+
+bool _reservationIsPast(
+  Map<String, dynamic> item, {
+  DateTime? now,
+}) {
+  final end = _reservationEndDateTime(item);
+  return end != null && end.isBefore(now ?? DateTime.now());
+}
+
 Future<JalaliDate?> _showJalaliDatePicker(
   BuildContext context, {
   required JalaliDate initialDate,
@@ -2281,14 +2308,18 @@ class _ReservationFormScreenState extends State<ReservationFormScreen> {
   }
 }
 
+enum ReservationListFilter { all, reserved, past }
+
 class ReservationsScreen extends StatefulWidget {
   final String token;
   final Map<String, dynamic> user;
+  final ReservationListFilter filter;
 
   const ReservationsScreen({
     super.key,
     required this.token,
     required this.user,
+    this.filter = ReservationListFilter.all,
   });
 
   @override
@@ -2305,6 +2336,48 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
     final ownerId = int.tryParse(item['user_id']?.toString() ?? '');
     final currentId = int.tryParse(widget.user['id']?.toString() ?? '');
     return isAdmin || (ownerId != null && ownerId == currentId);
+  }
+
+
+  List<Map<String, dynamic>> get _filteredItems {
+    final now = DateTime.now();
+    final result = _items.where((item) {
+      if (widget.filter == ReservationListFilter.all) return true;
+      if (item['status']?.toString() != 'confirmed') return false;
+      final isPast = _reservationIsPast(item, now: now);
+      return widget.filter == ReservationListFilter.past ? isPast : !isPast;
+    }).toList();
+
+    result.sort((a, b) {
+      final aDate = _reservationStartDateTime(a) ?? DateTime(1970);
+      final bDate = _reservationStartDateTime(b) ?? DateTime(1970);
+      return widget.filter == ReservationListFilter.past
+          ? bDate.compareTo(aDate)
+          : aDate.compareTo(bDate);
+    });
+    return result;
+  }
+
+  String get _pageTitle {
+    switch (widget.filter) {
+      case ReservationListFilter.reserved:
+        return 'مراسمات رزروشده';
+      case ReservationListFilter.past:
+        return 'مراسمات گذشته';
+      case ReservationListFilter.all:
+        return 'همه رزروها';
+    }
+  }
+
+  String get _emptyMessage {
+    switch (widget.filter) {
+      case ReservationListFilter.reserved:
+        return 'در حال حاضر مراسم رزروشده‌ای برای آینده وجود ندارد.';
+      case ReservationListFilter.past:
+        return 'هنوز مراسم گذشته‌ای ثبت نشده است.';
+      case ReservationListFilter.all:
+        return 'هنوز رزروی ثبت نشده است.';
+    }
   }
 
   @override
@@ -2465,22 +2538,25 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final filteredItems = _filteredItems;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: dark,
         foregroundColor: gold,
-        title: const Text('مشاهده رزروها'),
+        title: Text(_pageTitle),
         actions: [
           IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(),
-        backgroundColor: gold,
-        foregroundColor: Colors.black,
-        icon: const Icon(Icons.add),
-        label: const Text('ثبت رزرو'),
-      ),
+      floatingActionButton: widget.filter == ReservationListFilter.past
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openForm(),
+              backgroundColor: gold,
+              foregroundColor: Colors.black,
+              icon: const Icon(Icons.add),
+              label: const Text('ثبت رزرو'),
+            ),
       body: Stack(
         children: [
           const Positioned.fill(child: MusicDecoration()),
@@ -2504,21 +2580,26 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
             RefreshIndicator(
               color: gold,
               onRefresh: _load,
-              child: _items.isEmpty
+              child: filteredItems.isEmpty
                   ? ListView(
-                      children: const [
-                        SizedBox(height: 170),
-                        Icon(Icons.event_busy, color: gold, size: 54),
-                        SizedBox(height: 12),
-                        Center(child: Text('هنوز رزروی ثبت نشده است')),
+                      children: [
+                        const SizedBox(height: 170),
+                        const Icon(Icons.event_busy, color: gold, size: 54),
+                        const SizedBox(height: 12),
+                        Center(
+                          child: Text(
+                            _emptyMessage,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
                       ],
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
-                      itemCount: _items.length,
+                      itemCount: filteredItems.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 11),
                       itemBuilder: (context, index) {
-                        final item = _items[index];
+                        final item = filteredItems[index];
                         final confirmed = item['status']?.toString() == 'confirmed';
                         final isAdmin = widget.user['role']?.toString() == 'admin';
                         final canManage = _canManage(item) && confirmed;
@@ -3075,8 +3156,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 class DashboardReservationCounters extends StatefulWidget {
   final String token;
+  final Map<String, dynamic> user;
 
-  const DashboardReservationCounters({super.key, required this.token});
+  const DashboardReservationCounters({
+    super.key,
+    required this.token,
+    required this.user,
+  });
 
   @override
   State<DashboardReservationCounters> createState() =>
@@ -3106,20 +3192,18 @@ class _DashboardReservationCountersState
       final raw = data['reservations'];
       if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
 
-      final today = DateTime.now();
-      final todayOnly = DateTime(today.year, today.month, today.day);
+      final now = DateTime.now();
       var reserved = 0;
       var past = 0;
       for (final value in raw) {
         if (value is! Map) continue;
         final item = Map<String, dynamic>.from(value);
         if (item['status']?.toString() != 'confirmed') continue;
-        reserved++;
-        final dateText = item['event_date']?.toString() ?? '';
-        final eventDate = DateTime.tryParse(dateText.length >= 10
-            ? dateText.substring(0, 10)
-            : dateText);
-        if (eventDate != null && eventDate.isBefore(todayOnly)) past++;
+        if (_reservationIsPast(item, now: now)) {
+          past++;
+        } else {
+          reserved++;
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -3137,29 +3221,64 @@ class _DashboardReservationCountersState
     }
   }
 
-  Widget _counterCard(String title, int value, IconData icon) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-        decoration: BoxDecoration(
-          color: panel.withOpacity(0.96),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: gold.withOpacity(0.65)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: gold, size: 25),
-            const SizedBox(height: 6),
-            Text(
-              _loading ? '—' : _faDigits(value.toString()),
-              style: const TextStyle(color: gold, fontSize: 24, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 3),
-            Text(title, textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          ],
+  void _openReservations(
+    BuildContext context,
+    ReservationListFilter filter,
+  ) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReservationsScreen(
+          token: widget.token,
+          user: widget.user,
+          filter: filter,
         ),
       ),
+    );
+  }
+
+  Widget _counterCard(
+    BuildContext context,
+    String title,
+    int value,
+    IconData icon,
+    ReservationListFilter filter,
+  ) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openReservations(context, filter),
+        child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+            decoration: BoxDecoration(
+              color: panel.withOpacity(0.96),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: gold.withOpacity(0.65)),
+            ),
+            child: Column(
+              children: [
+                Icon(icon, color: gold, size: 25),
+                const SizedBox(height: 6),
+                Text(
+                  _loading ? '—' : _faDigits(value.toString()),
+                  style: const TextStyle(
+                    color: gold,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                const SizedBox(height: 3),
+                const Icon(Icons.touch_app, color: Colors.white30, size: 14),
+              ],
+            ),
+          ),
+        ),
     );
   }
 
@@ -3169,9 +3288,21 @@ class _DashboardReservationCountersState
       children: [
         Row(
           children: [
-            _counterCard('مراسمات رزروشده', _reservedCount, Icons.event_available),
+            _counterCard(
+              context,
+              'مراسمات رزروشده',
+              _reservedCount,
+              Icons.event_available,
+              ReservationListFilter.reserved,
+            ),
             const SizedBox(width: 10),
-            _counterCard('مراسمات گذشته', _pastCount, Icons.history),
+            _counterCard(
+              context,
+              'مراسمات گذشته',
+              _pastCount,
+              Icons.history,
+              ReservationListFilter.past,
+            ),
           ],
         ),
         if (_error != null) ...[
@@ -3220,11 +3351,22 @@ class LatestReservationsPreview extends StatefulWidget {
 class _LatestReservationsPreviewState extends State<LatestReservationsPreview> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+  DateTime _now = DateTime.now();
+  Timer? _countdownTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -3235,107 +3377,286 @@ class _LatestReservationsPreviewState extends State<LatestReservationsPreview> {
         token: widget.token,
       );
       final raw = data['reservations'];
-      if (raw is! List) throw const FormatException('فهرست رزروها معتبر نیست.');
+      if (raw is! List) {
+        throw const FormatException('فهرست رزروها معتبر نیست.');
+      }
       final fetched = raw
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .where((item) => item['status']?.toString() == 'confirmed')
-          .take(3)
           .toList();
       if (!mounted) return;
       setState(() {
         _items = fetched;
         _loading = false;
+        _now = DateTime.now();
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  void _openAll() {
+  Map<String, dynamic>? get _nextReservation {
+    final upcoming = _items.where((item) {
+      final start = _reservationStartDateTime(item);
+      return start != null && start.isAfter(_now);
+    }).toList();
+
+    upcoming.sort((a, b) {
+      return _reservationStartDateTime(a)!
+          .compareTo(_reservationStartDateTime(b)!);
+    });
+
+    return upcoming.isEmpty ? null : upcoming.first;
+  }
+
+  String _twoDigits(int value) => value.toString().padLeft(2, '0');
+
+  Widget _countdownUnit(String number, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3),
+        margin: const EdgeInsets.symmetric(horizontal: 3),
+        decoration: BoxDecoration(
+          color: dark.withOpacity(0.8),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: gold.withOpacity(0.35)),
+        ),
+        child: Column(
+          children: [
+            Text(
+              _faDigits(number),
+              style: const TextStyle(
+                color: gold,
+                fontSize: 19,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _nextEventCard() {
+    final next = _nextReservation;
+    if (next == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: dark.withOpacity(0.65),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: gold.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.event_available, color: gold, size: 22),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                _loading
+                    ? 'در حال بررسی مراسم بعدی...'
+                    : 'در حال حاضر مراسم آینده‌ای ثبت نشده است.',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final startsAt = _reservationStartDateTime(next)!;
+    var remaining = startsAt.difference(_now);
+    if (remaining.isNegative) remaining = Duration.zero;
+
+    final days = remaining.inDays;
+    final hours = remaining.inHours % 24;
+    final minutes = remaining.inMinutes % 60;
+    final seconds = remaining.inSeconds % 60;
+    final eventTime = next['start_time']?.toString() ?? '';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: dark.withOpacity(0.72),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: gold.withOpacity(0.55)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.hourglass_top, color: gold, size: 19),
+              SizedBox(width: 7),
+              Text(
+                'مراسم بعدی',
+                style: TextStyle(color: gold, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Text(
+            next['event_title']?.toString() ?? 'بدون عنوان',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${_displayDate(next['event_date']?.toString() ?? '')}  ·  ساعت ${_faDigits(eventTime)}',
+            style: const TextStyle(color: goldLight, fontSize: 12),
+          ),
+          if ((next['venue']?.toString() ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              'محل اجرا: ${next['venue']}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white60, fontSize: 11),
+            ),
+          ],
+          const SizedBox(height: 11),
+          const Text(
+            'زمان باقی‌مانده تا شروع مراسم',
+            style: TextStyle(color: Colors.white60, fontSize: 11),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              _countdownUnit(_twoDigits(days), 'روز'),
+              _countdownUnit(_twoDigits(hours), 'ساعت'),
+              _countdownUnit(_twoDigits(minutes), 'دقیقه'),
+              _countdownUnit(_twoDigits(seconds), 'ثانیه'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openReserved() {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ReservationsScreen(token: widget.token, user: widget.user),
+        builder: (_) => ReservationsScreen(
+          token: widget.token,
+          user: widget.user,
+          filter: ReservationListFilter.reserved,
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: _openAll,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(13),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF302316), Color(0xFF17120D)],
-          ),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: gold.withOpacity(0.8)),
+    final latestItems = _items.take(3).toList();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF302316), Color(0xFF17120D)],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.music_note, color: gold, size: 22),
-                SizedBox(width: 7),
-                Text(
-                  'آخرین رزروها',
-                  style: TextStyle(
-                    color: gold,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Spacer(),
-                Icon(Icons.chevron_left, color: gold),
-              ],
-            ),
-            const Divider(color: Colors.white24),
-            if (_loading)
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(8),
-                  child: SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: gold),
-                  ),
-                ),
-              )
-            else if (_items.isEmpty)
-              const Text(
-                'هنوز رزرو تأییدشده‌ای ثبت نشده است',
-                style: TextStyle(color: Colors.white70, fontSize: 13),
-              )
-            else
-              ..._items.map(
-                (item) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.event_available, color: gold, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${item['event_title'] ?? 'بدون عنوان'} · ${_displayDate(item['event_date']?.toString() ?? '')}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70, fontSize: 13),
-                        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: gold.withOpacity(0.8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: _openReserved,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  const Icon(Icons.music_note, color: gold, size: 22),
+                  const SizedBox(width: 7),
+                  const Expanded(
+                    child: Text(
+                      'آخرین رزروها',
+                      style: TextStyle(
+                        color: gold,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
                       ),
-                    ],
+                    ),
                   ),
+                  const Text(
+                    'مشاهده',
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
+                  const SizedBox(width: 3),
+                  const Icon(Icons.chevron_left, color: gold),
+                ],
+              ),
+            ),
+          ),
+          const Divider(color: Colors.white24),
+          _nextEventCard(),
+          const SizedBox(height: 11),
+          const Text(
+            'فهرست رزروهای اخیر',
+            style: TextStyle(color: goldLight, fontSize: 12, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 5),
+          if (_loading && latestItems.isEmpty)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(8),
+                child: SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: gold),
                 ),
               ),
-          ],
-        ),
+            )
+          else if (latestItems.isEmpty)
+            const Text(
+              'هنوز رزرو تأییدشده‌ای ثبت نشده است',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            )
+          else
+            ...latestItems.map(
+              (item) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    const Icon(Icons.event_available, color: gold, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${item['event_title'] ?? 'بدون عنوان'} · ${_displayDate(item['event_date']?.toString() ?? '')} · ${_faDigits(item['start_time']?.toString() ?? '')}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              tooltip: 'به‌روزرسانی رزروها',
+              onPressed: _loading ? null : _load,
+              icon: const Icon(Icons.refresh, color: Colors.white54, size: 18),
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
-
