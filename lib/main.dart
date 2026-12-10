@@ -985,7 +985,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     controller: passwordController,
                     obscureText: obscurePassword,
                     textDirection: TextDirection.ltr,
-                    decoration: _memberDecoration('رمز عبور (حداقل ۱۲ کاراکتر)').copyWith(
+                    decoration: _memberDecoration('رمز عبور (حداقل ۸ کاراکتر)').copyWith(
                       suffixIcon: IconButton(
                         onPressed: () => setDialogState(
                           () => obscurePassword = !obscurePassword,
@@ -996,8 +996,8 @@ class _MembersScreenState extends State<MembersScreen> {
                         ),
                       ),
                     ),
-                    validator: (value) => (value ?? '').length < 12
-                        ? 'رمز باید حداقل ۱۲ کاراکتر باشد'
+                    validator: (value) => (value ?? '').length < 8
+                        ? 'رمز باید حداقل ۸ کاراکتر باشد'
                         : null,
                   ),
                 ],
@@ -1128,7 +1128,7 @@ class _MembersScreenState extends State<MembersScreen> {
               controller: passwordController,
               obscureText: obscurePassword,
               textDirection: TextDirection.ltr,
-              decoration: _memberDecoration('رمز جدید (حداقل ۱۲ کاراکتر)').copyWith(
+              decoration: _memberDecoration('رمز جدید (حداقل ۸ کاراکتر)').copyWith(
                 suffixIcon: IconButton(
                   onPressed: () => setDialogState(
                     () => obscurePassword = !obscurePassword,
@@ -1139,8 +1139,8 @@ class _MembersScreenState extends State<MembersScreen> {
                   ),
                 ),
               ),
-              validator: (value) => (value ?? '').length < 12
-                  ? 'رمز باید حداقل ۱۲ کاراکتر باشد'
+              validator: (value) => (value ?? '').length < 8
+                  ? 'رمز باید حداقل ۸ کاراکتر باشد'
                   : null,
             ),
           ),
@@ -2999,8 +2999,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       validator: (value) {
         if (value == null || value.isEmpty) return 'این قسمت الزامی است';
-        if (identical(controller, _newController) && value.length < 12) {
-          return 'رمز جدید باید حداقل ۱۲ کاراکتر باشد';
+        if (identical(controller, _newController) && value.length < 8) {
+          return 'رمز جدید باید حداقل ۸ کاراکتر باشد';
         }
         return null;
       },
@@ -3044,7 +3044,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     _passwordField(_currentController, 'رمز عبور فعلی'),
                     const SizedBox(height: 12),
-                    _passwordField(_newController, 'رمز جدید (حداقل ۱۲ کاراکتر)'),
+                    _passwordField(_newController, 'رمز جدید (حداقل ۸ کاراکتر)'),
                     const SizedBox(height: 12),
                     _passwordField(_confirmController, 'تکرار رمز جدید'),
                     const SizedBox(height: 18),
