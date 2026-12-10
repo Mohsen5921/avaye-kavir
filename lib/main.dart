@@ -534,11 +534,31 @@ class HomeScreen extends StatelessWidget {
   });
 
   static const List<Map<String, dynamic>> items = [
-    {'title': 'ثبت رزرو جدید', 'icon': Icons.add_box_outlined},
-    {'title': 'تقویم اجراها', 'icon': Icons.calendar_month},
-    {'title': 'اعضای ارکستر', 'icon': Icons.groups},
-    {'title': 'گزارش‌ها', 'icon': Icons.bar_chart},
-    {'title': 'تنظیمات', 'icon': Icons.settings},
+    {
+      'title': 'ثبت رزرو جدید',
+      'subtitle': 'ثبت اجرای تازه',
+      'icon': Icons.add_box_rounded,
+    },
+    {
+      'title': 'تقویم اجراها',
+      'subtitle': 'برنامه زمان‌بندی مراسم',
+      'icon': Icons.calendar_month_rounded,
+    },
+    {
+      'title': 'اعضای ارکستر',
+      'subtitle': 'مدیریت اعضا و حساب‌ها',
+      'icon': Icons.groups_rounded,
+    },
+    {
+      'title': 'گزارش‌ها',
+      'subtitle': 'آمار رزروها و دریافتی‌ها',
+      'icon': Icons.insert_chart_rounded,
+    },
+    {
+      'title': 'تنظیمات',
+      'subtitle': 'حساب کاربری و امنیت',
+      'icon': Icons.tune_rounded,
+    },
   ];
 
   Future<void> _logout(BuildContext context) async {
@@ -682,6 +702,43 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                   DashboardReservationCounters(token: token, user: user),
                   const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 1,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.transparent, gold.withOpacity(0.55)],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          'دسترسی سریع',
+                          style: TextStyle(
+                            color: goldLight,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Container(
+                          height: 1,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [gold.withOpacity(0.55), Colors.transparent],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 13),
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -689,77 +746,47 @@ class HomeScreen extends StatelessWidget {
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 1.55,
+                      crossAxisSpacing: 13,
+                      mainAxisSpacing: 13,
+                      childAspectRatio: 1.32,
                     ),
                     itemBuilder: (context, index) {
                       final item = visibleItems[index];
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(19),
+                      final title = item['title'] as String;
+                      late final Widget destination;
+                      switch (title) {
+                        case 'ثبت رزرو جدید':
+                          destination = ReservationFormScreen(
+                            token: token,
+                            user: user,
+                          );
+                          break;
+                        case 'تقویم اجراها':
+                          destination = CalendarScreen(token: token, user: user);
+                          break;
+                        case 'اعضای ارکستر':
+                          destination = MembersScreen(token: token);
+                          break;
+                        case 'گزارش‌ها':
+                          destination = ReportsScreen(token: token);
+                          break;
+                        case 'تنظیمات':
+                          destination = SettingsScreen(token: token, user: user);
+                          break;
+                        default:
+                          destination = const SizedBox.shrink();
+                      }
+                      return PremiumMenuCard(
+                        title: title,
+                        subtitle: item['subtitle'] as String,
+                        icon: item['icon'] as IconData,
                         onTap: () {
-                          final title = item['title'] as String;
-                          late final Widget destination;
-                          switch (title) {
-                            case 'ثبت رزرو جدید':
-                              destination = ReservationFormScreen(
-                                token: token,
-                                user: user,
-                              );
-                              break;
-                            case 'تقویم اجراها':
-                              destination = CalendarScreen(token: token, user: user);
-                              break;
-                            case 'اعضای ارکستر':
-                              destination = MembersScreen(token: token);
-                              break;
-                            case 'گزارش‌ها':
-                              destination = ReportsScreen(token: token);
-                              break;
-                            case 'تنظیمات':
-                              destination = SettingsScreen(token: token, user: user);
-                              break;
-                            default:
-                              return;
-                          }
+                          if (destination is SizedBox) return;
                           Navigator.push(
                             context,
                             MaterialPageRoute(builder: (_) => destination),
                           );
                         },
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topRight,
-                              end: Alignment.bottomLeft,
-                              colors: [
-                                Color(0xFF29221A),
-                                Color(0xFF151311),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(19),
-                            border: Border.all(color: gold.withOpacity(0.8)),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                item['icon'] as IconData,
-                                color: gold,
-                                size: 34,
-                              ),
-                              const SizedBox(height: 7),
-                              Text(
-                                item['title'] as String,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       );
                     },
                   ),
@@ -768,6 +795,213 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+class PremiumMenuCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const PremiumMenuCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(23),
+        splashColor: gold.withOpacity(0.12),
+        highlightColor: gold.withOpacity(0.05),
+        child: Container(
+          padding: const EdgeInsets.all(1.25),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(23),
+            gradient: const LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: [
+                Color(0xFFFFE6A6),
+                Color(0xFFC28B37),
+                Color(0xFF76501F),
+                Color(0xFFE9B95D),
+              ],
+              stops: [0.0, 0.36, 0.72, 1.0],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: gold.withOpacity(0.17),
+                blurRadius: 19,
+                spreadRadius: 0.5,
+                offset: const Offset(0, 7),
+              ),
+              const BoxShadow(
+                color: Colors.black87,
+                blurRadius: 9,
+                offset: Offset(0, 5),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                        colors: [
+                          Color(0xFF332719),
+                          Color(0xFF211910),
+                          Color(0xFF100E0C),
+                        ],
+                        stops: [0.0, 0.48, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: -34,
+                  right: -27,
+                  child: Container(
+                    width: 105,
+                    height: 105,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: gold.withOpacity(0.10), width: 1.2),
+                      gradient: RadialGradient(
+                        colors: [gold.withOpacity(0.13), Colors.transparent],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  bottom: -44,
+                  left: -33,
+                  child: Container(
+                    width: 112,
+                    height: 112,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: gold.withOpacity(0.08)),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  left: 18,
+                  child: Container(
+                    width: 34,
+                    height: 2,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      gradient: const LinearGradient(
+                        colors: [Colors.transparent, goldLight, Colors.transparent],
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 11, 10, 9),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 49,
+                        height: 49,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [goldLight, Color(0xFFD49A3C), Color(0xFF9A641F)],
+                          ),
+                          border: Border.all(
+                            color: const Color(0xFFFFE7B2),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: gold.withOpacity(0.28),
+                              blurRadius: 13,
+                              spreadRadius: 0.5,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Icon(icon, color: const Color(0xFF21170B), size: 26),
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFFFFE4AE),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          shadows: [
+                            Shadow(color: Colors.black, blurRadius: 5, offset: Offset(0, 1)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.57),
+                          fontSize: 10.2,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 38,
+                        height: 2,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(4),
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.transparent,
+                              gold.withOpacity(0.85),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  bottom: 8,
+                  right: 9,
+                  child: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: gold.withOpacity(0.55),
+                    size: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
