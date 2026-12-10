@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:image_picker/image_picker.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -661,10 +662,10 @@ class HomeScreen extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        const CircleAvatar(
-                          radius: 22,
-                          backgroundColor: gold,
-                          child: Icon(Icons.person, color: Colors.black, size: 27),
+                        ProfilePhotoControl(
+                          token: token,
+                          user: user,
+                          radius: 24,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -1601,12 +1602,10 @@ class _MembersScreenState extends State<MembersScreen> {
                           ),
                           child: Row(
                             children: [
-                              CircleAvatar(
-                                backgroundColor: active ? gold : Colors.grey.shade700,
-                                child: Icon(
-                                  Icons.person,
-                                  color: active ? Colors.black : Colors.white70,
-                                ),
+                              ProfilePhotoView(
+                                imageUrl: member['profile_image_url']?.toString(),
+                                radius: 23,
+                                fallbackColor: active ? gold : Colors.grey.shade700,
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -1743,6 +1742,270 @@ Future<Map<String, dynamic>> _appApiRequest({
     return data;
   } finally {
     client.close(force: true);
+  }
+}
+
+Future<Map<String, dynamic>> _sendProfilePhotoRequest({
+  required String token,
+  required String action,
+  XFile? image,
+}) async {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 20);
+  try {
+    final boundary = 'AvayeKavir${DateTime.now().microsecondsSinceEpoch}';
+    final request = await client
+        .postUrl(Uri.parse('$apiBaseUrl/profile.php'))
+        .timeout(const Duration(seconds: 25));
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'multipart/form-data; boundary=$boundary',
+    );
+
+    final body = <int>[];
+    void addText(String value) => body.addAll(utf8.encode(value));
+
+    addText('--$boundary\r\n');
+    addText('Content-Disposition: form-data; name="action"\r\n\r\n');
+    addText('$action\r\n');
+
+    if (image != null) {
+      final bytes = await image.readAsBytes();
+      addText('--$boundary\r\n');
+      addText('Content-Disposition: form-data; name="photo"; filename="profile_image"\r\n');
+      addText('Content-Type: application/octet-stream\r\n\r\n');
+      body.addAll(bytes);
+      addText('\r\n');
+    }
+
+    addText('--$boundary--\r\n');
+    request.contentLength = body.length;
+    request.add(body);
+
+    final response = await request.close().timeout(const Duration(seconds: 35));
+    final responseText = await utf8.decoder.bind(response).join();
+    final decoded = jsonDecode(responseText);
+    if (decoded is! Map) {
+      throw const FormatException('پاسخ سرور معتبر نیست.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+    if (response.statusCode < 200 || response.statusCode >= 300 || data['success'] != true) {
+      throw Exception(data['message']?.toString() ?? 'بارگذاری عکس ناموفق بود.');
+    }
+    return data;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+class ProfilePhotoView extends StatelessWidget {
+  final String? imageUrl;
+  final double radius;
+  final Color? fallbackColor;
+
+  const ProfilePhotoView({
+    super.key,
+    required this.imageUrl,
+    required this.radius,
+    this.fallbackColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = imageUrl?.trim();
+    return Container(
+      width: radius * 2,
+      height: radius * 2,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const LinearGradient(colors: [goldLight, gold, Color(0xFF8A5A18)]),
+        boxShadow: [
+          BoxShadow(color: gold.withOpacity(0.18), blurRadius: 9, spreadRadius: 1),
+        ],
+      ),
+      child: ClipOval(
+        child: url != null && url.isNotEmpty
+            ? Image.network(
+                url,
+                width: radius * 2 - 4,
+                height: radius * 2 - 4,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _fallback(),
+              )
+            : _fallback(),
+      ),
+    );
+  }
+
+  Widget _fallback() => Container(
+        color: fallbackColor ?? const Color(0xFF302316),
+        alignment: Alignment.center,
+        child: Icon(Icons.person, color: Colors.white.withOpacity(0.9), size: radius * 1.05),
+      );
+}
+
+class ProfilePhotoControl extends StatefulWidget {
+  final String token;
+  final Map<String, dynamic> user;
+  final double radius;
+
+  const ProfilePhotoControl({
+    super.key,
+    required this.token,
+    required this.user,
+    this.radius = 28,
+  });
+
+  @override
+  State<ProfilePhotoControl> createState() => _ProfilePhotoControlState();
+}
+
+class _ProfilePhotoControlState extends State<ProfilePhotoControl> {
+  String? _imageUrl;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _imageUrl = widget.user['profile_image_url']?.toString();
+    _loadProfilePhoto();
+  }
+
+  Future<void> _loadProfilePhoto() async {
+    try {
+      final data = await _appApiRequest(
+        path: 'profile.php',
+        method: 'GET',
+        token: widget.token,
+      );
+      final profile = data['user'];
+      if (profile is Map) {
+        final url = profile['profile_image_url']?.toString();
+        widget.user['profile_image_url'] = url;
+        if (mounted) setState(() => _imageUrl = url);
+      }
+    } catch (_) {
+      // Keep locally cached URL (when available) if profile API is offline.
+    }
+  }
+
+  Future<void> _showPhotoOptions() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: panel,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 18, 18, 8),
+              child: Text('عکس پروفایل', style: TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 17)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: gold),
+              title: const Text('انتخاب عکس از گالری'),
+              onTap: () => Navigator.pop(context, 'pick'),
+            ),
+            if (_imageUrl != null && _imageUrl!.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                title: const Text('حذف عکس فعلی'),
+                onTap: () => Navigator.pop(context, 'delete'),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+
+    if (choice == 'pick') await _pickAndUpload();
+    if (choice == 'delete') await _deletePhoto();
+  }
+
+  Future<void> _pickAndUpload() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 82,
+      );
+      if (picked == null) return;
+      if (mounted) setState(() => _loading = true);
+      final result = await _sendProfilePhotoRequest(
+        token: widget.token,
+        action: 'upload',
+        image: picked,
+      );
+      final profile = result['user'];
+      final url = profile is Map ? profile['profile_image_url']?.toString() : null;
+      widget.user['profile_image_url'] = url;
+      if (mounted) {
+        setState(() => _imageUrl = url);
+        _showAppMessage(context, result['message']?.toString() ?? 'عکس پروفایل ذخیره شد.');
+      }
+    } catch (e) {
+      if (mounted) _showAppMessage(context, e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _deletePhoto() async {
+    setState(() => _loading = true);
+    try {
+      final result = await _sendProfilePhotoRequest(
+        token: widget.token,
+        action: 'delete',
+      );
+      widget.user['profile_image_url'] = null;
+      if (mounted) {
+        setState(() => _imageUrl = null);
+        _showAppMessage(context, result['message']?.toString() ?? 'عکس حذف شد.');
+      }
+    } catch (e) {
+      if (mounted) _showAppMessage(context, e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: _loading ? null : _showPhotoOptions,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          ProfilePhotoView(imageUrl: _imageUrl, radius: widget.radius),
+          Positioned(
+            bottom: -1,
+            left: -1,
+            child: Container(
+              width: widget.radius * 0.78,
+              height: widget.radius * 0.78,
+              decoration: BoxDecoration(
+                color: gold,
+                shape: BoxShape.circle,
+                border: Border.all(color: dark, width: 1.5),
+              ),
+              child: _loading
+                  ? const Padding(
+                      padding: EdgeInsets.all(5),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                    )
+                  : Icon(Icons.camera_alt, color: Colors.black, size: widget.radius * 0.42),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -2868,7 +3131,21 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                               Text('تاریخ: ${_displayDate(item['event_date']?.toString() ?? '')}  |  ساعت: ${_faDigits('${item['start_time'] ?? ''} تا ${item['end_time'] ?? ''}')}', style: const TextStyle(color: Colors.white70)),
                               const SizedBox(height: 5),
                               Text('محل اجرا: ${item['venue'] ?? '-'}', style: const TextStyle(color: Colors.white70)),
-                              Text('ثبت‌کننده: ${item['created_by_name'] ?? '-'}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                              Row(
+                                children: [
+                                  ProfilePhotoView(
+                                    imageUrl: item['created_by_profile_image_url']?.toString(),
+                                    radius: 13,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Text(
+                                      'ثبت‌کننده: ${item['created_by_name'] ?? '-'}',
+                                      style: const TextStyle(color: Colors.white54, fontSize: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
                               const Divider(color: Colors.white24, height: 18),
                               _moneyLine('مبلغ قرارداد', item['contract_amount']),
                               _moneyLine('بیعانه', item['deposit_amount']),
@@ -3119,7 +3396,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       color: panel,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: BorderSide(color: gold.withOpacity(0.5))),
                       child: ListTile(
-                        leading: const Icon(Icons.music_note, color: gold),
+                        leading: ProfilePhotoView(
+                          imageUrl: item['created_by_profile_image_url']?.toString(),
+                          radius: 21,
+                        ),
                         title: Text(item['event_title']?.toString() ?? '', style: const TextStyle(color: gold)),
                         subtitle: Text(
                           '${_faDigits('${item['start_time'] ?? ''} تا ${item['end_time'] ?? ''}')}  |  ${item['venue'] ?? ''}\nثبت‌کننده: ${item['created_by_name'] ?? '-'}',
@@ -3341,7 +3621,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.account_circle, color: gold, size: 42),
+                    Center(child: ProfilePhotoControl(token: widget.token, user: widget.user, radius: 42)),
                     const SizedBox(height: 8),
                     Text(name, style: const TextStyle(color: gold, fontSize: 18, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 5),
