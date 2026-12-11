@@ -35,16 +35,10 @@ class MusicScreen extends StatefulWidget {
 }
 
 class _MusicScreenState extends State<MusicScreen> {
-  late final AudioPlayer _player;
+  static final AudioPlayer _player = AudioPlayer();
   int? _currentIndex;
   bool _loading = false;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _player = AudioPlayer();
-  }
 
   Future<void> _play(int index) async {
     final track = widget.tracks[index];
@@ -78,12 +72,6 @@ class _MusicScreenState extends State<MusicScreen> {
   Future<void> _closePlayer() async {
     await _player.stop();
     if (mounted) setState(() => _currentIndex = null);
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
   }
 
   @override
