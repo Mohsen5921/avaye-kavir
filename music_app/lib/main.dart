@@ -215,7 +215,11 @@ class _MusicHomeState extends State<MusicHome> {
       ),
       bottomNavigationBar: SafeArea(
         top: false,
-        child: Container(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const GlobalMusicMiniPlayer(),
+            Container(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           decoration: const BoxDecoration(
             color: Color(0xFF14110D),
@@ -245,7 +249,8 @@ class _MusicHomeState extends State<MusicHome> {
                   icon: const Icon(Icons.admin_panel_settings_outlined, color: _gold),
                 ),
             ],
-          ),
+            ),
+          ],
         ),
       ),
     );
