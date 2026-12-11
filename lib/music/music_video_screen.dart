@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import 'music_api_service.dart';
 
 const _videoGold = Color(0xFFFFC247);
 const _videoDark = Color(0xFF080808);
@@ -12,9 +13,35 @@ class MusicVideo {
     required this.videoUrl, this.thumbnailUrl});
 }
 
-class MusicVideoScreen extends StatelessWidget {
-  final List<MusicVideo> videos;
-  const MusicVideoScreen({super.key, this.videos = const []});
+class MusicVideoScreen extends StatefulWidget {
+  final String sessionToken;
+  const MusicVideoScreen({super.key, required this.sessionToken});
+
+  @override
+  State<MusicVideoScreen> createState() => _MusicVideoScreenState();
+}
+
+class _MusicVideoScreenState extends State<MusicVideoScreen> {
+  List<MusicVideo> videos = [];
+  bool loading = true;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVideos();
+  }
+
+  Future<void> _loadVideos() async {
+    try {
+      final result = await MusicApiService(sessionToken: widget.sessionToken).fetchVideos();
+      if (!mounted) return;
+      setState(() { videos = result; loading = false; error = null; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading = false; error = e.toString(); });
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -24,7 +51,15 @@ class MusicVideoScreen extends StatelessWidget {
       title: const Text('موزیک‌ویدیوهای آوای کویر',
         style: TextStyle(color: _videoGold, fontWeight: FontWeight.bold)),
     ),
-    body: SafeArea(child: videos.isEmpty
+    body: SafeArea(child: loading
+      ? const Center(child: CircularProgressIndicator(color: _videoGold))
+      : error != null
+        ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('دریافت ویدئوها ناموفق بود: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+            const SizedBox(height: 12),
+            ElevatedButton(onPressed: _loadVideos, child: const Text('تلاش دوباره')),
+          ])))
+      : videos.isEmpty
       ? Center(child: Padding(
           padding: const EdgeInsets.all(28),
           child: Container(
