@@ -774,7 +774,10 @@ class HomeScreen extends StatelessWidget {
                       late final Widget destination;
                       switch (title) {
                         case 'پخش موسیقی':
-                          destination = MusicScreen(sessionToken: token);
+                          destination = MusicScreen(
+                            sessionToken: token,
+                            isAdmin: user['role']?.toString() == 'admin',
+                          );
                           break;
                         case 'ثبت رزرو جدید':
                           destination = ReservationFormScreen(
