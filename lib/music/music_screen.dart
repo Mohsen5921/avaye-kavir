@@ -3,17 +3,11 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'music_video_screen.dart';
 import 'music_download_cache.dart';
+import 'music_models.dart';
 
 const _gold = Color(0xFFFFC247);
 const _dark = Color(0xFF080808);
 const _panel = Color(0xFF191613);
-
-class MusicTrack {
-  final String id, title, artist, audioUrl;
-  final String? artworkUrl;
-  const MusicTrack({required this.id, required this.title, required this.artist,
-    required this.audioUrl, this.artworkUrl});
-}
 
 /// Shared singleton keeps playback alive while the user moves between app pages.
 class MusicPlayback {
