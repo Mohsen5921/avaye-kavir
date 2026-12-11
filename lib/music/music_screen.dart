@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'music_video_screen.dart';
@@ -164,6 +165,157 @@ class _MusicScreenState extends State<MusicScreen> {
     }
   }
 
+  Future<void> _addTrack() async {
+    final api = MusicApiService(sessionToken: widget.sessionToken);
+    final titleController = TextEditingController();
+    List<Map<String, dynamic>> artists;
+    try {
+      artists = await api.fetchArtists();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('دریافت فهرست خوانندگان ناموفق بود: $error')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    if (artists.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ابتدا باید خواننده‌ای در پنل موسیقی ثبت شده باشد.')),
+      );
+      return;
+    }
+    String? artistId = artists.first['id']?.toString();
+    String? audioPath;
+    String? coverPath;
+    bool uploading = false;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          backgroundColor: _panel,
+          title: const Text('افزودن آهنگ', style: TextStyle(color: _gold)),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: titleController,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'عنوان آهنگ', labelStyle: TextStyle(color: Colors.white70)),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: artistId,
+                dropdownColor: _panel,
+                decoration: const InputDecoration(labelText: 'خواننده', labelStyle: TextStyle(color: Colors.white70)),
+                items: artists.map((artist) => DropdownMenuItem<String>(
+                  value: artist['id'].toString(),
+                  child: Text(artist['name']?.toString() ?? 'خواننده', style: const TextStyle(color: Colors.white)),
+                )).toList(),
+                onChanged: uploading ? null : (value) => refresh(() => artistId = value),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: uploading ? null : () async {
+                  final result = await FilePicker.platform.pickFiles(
+                    type: FileType.audio, allowedExtensions: ['mp3'],
+                  );
+                  if (result != null && result.files.single.path != null) {
+                    refresh(() => audioPath = result.files.single.path);
+                  }
+                },
+                icon: const Icon(Icons.audio_file, color: _gold),
+                label: Text(audioPath == null ? 'انتخاب فایل MP3' : 'فایل آهنگ انتخاب شد'),
+              ),
+              OutlinedButton.icon(
+                onPressed: uploading ? null : () async {
+                  final result = await FilePicker.platform.pickFiles(type: FileType.image);
+                  if (result != null && result.files.single.path != null) {
+                    refresh(() => coverPath = result.files.single.path);
+                  }
+                },
+                icon: const Icon(Icons.image_outlined, color: _gold),
+                label: Text(coverPath == null ? 'انتخاب تصویر کاور (اختیاری)' : 'کاور انتخاب شد'),
+              ),
+              if (uploading) const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: CircularProgressIndicator(color: _gold),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: uploading ? null : () => Navigator.pop(dialogContext, false),
+              child: const Text('انصراف'),
+            ),
+            ElevatedButton(
+              onPressed: uploading ? null : () async {
+                if (titleController.text.trim().isEmpty || artistId == null || audioPath == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('عنوان، خواننده و فایل MP3 را انتخاب کنید.')),
+                  );
+                  return;
+                }
+                refresh(() => uploading = true);
+                try {
+                  await api.uploadTrack(
+                    title: titleController.text.trim(),
+                    artistId: artistId!,
+                    audioPath: audioPath!,
+                    coverPath: coverPath,
+                  );
+                  if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+                } catch (error) {
+                  refresh(() => uploading = false);
+                  if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(content: Text('افزودن آهنگ ناموفق بود: $error')),
+                  );
+                }
+              },
+              child: const Text('بارگذاری آهنگ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleController.dispose();
+    if (accepted == true && mounted) {
+      await _loadTracks();
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        const SnackBar(content: Text('آهنگ با موفقیت اضافه شد.')),
+      );
+    }
+  }
+
+  Future<void> _deleteTrack(MusicTrack track) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text('حذف آهنگ', style: TextStyle(color: _gold)),
+        content: Text('آهنگ «${track.title}» حذف شود؟', style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('انصراف')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await MusicApiService(sessionToken: widget.sessionToken).deleteTrack(track.id);
+      if (!mounted) return;
+      if (music.currentTrack.value?.id == track.id) await music.close();
+      await _loadTracks();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('آهنگ حذف شد.')),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('حذف آهنگ ناموفق بود: $error')),
+      );
+    }
+  }
+
   Future<void> _downloadTrack(MusicTrack track) async {
     try {
       await downloads.download(track);
@@ -214,7 +366,13 @@ class _MusicScreenState extends State<MusicScreen> {
         title: const Text('موسیقی آوای کویر',
           style: TextStyle(color: _gold, fontWeight: FontWeight.bold)),
         centerTitle: true,
-        actions: [IconButton(
+        actions: [
+          if (widget.isAdmin) IconButton(
+            tooltip: 'افزودن آهنگ',
+            icon: const Icon(Icons.add_circle_outline, color: _gold),
+            onPressed: _addTrack,
+          ),
+          IconButton(
           tooltip: 'موزیک‌ویدیوها',
           icon: const Icon(Icons.video_library_outlined, color: _gold),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(
@@ -349,6 +507,11 @@ class _MusicScreenState extends State<MusicScreen> {
                           );
                         },
                       ),
+                    ),
+                    if (widget.isAdmin) IconButton(
+                      tooltip: 'حذف آهنگ',
+                      onPressed: () => _deleteTrack(track),
+                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
                     ),
                     ValueListenableBuilder<bool>(valueListenable: music.loading,
                       builder: (context, loading, _) => loading &&
