@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
+import 'music_video_screen.dart';
 
 const _gold = Color(0xFFFFC247);
 const _dark = Color(0xFF080808);
@@ -146,7 +147,12 @@ class _MusicScreenState extends State<MusicScreen> {
   void _playTrack(List<MusicTrack> tracks, int index) {
     final task = music.playQueue(tracks, index);
     setState(() {});
-    task.catchError((_) {});
+    task.catchError((error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('پخش آهنگ انجام نشد: $error')),
+      );
+    });
   }
 
   Future<void> _closePlayer() async {
@@ -156,14 +162,22 @@ class _MusicScreenState extends State<MusicScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final current = music.currentTrack.value;
     final tracks = widget.tracks;
-    return Scaffold(
+    return ValueListenableBuilder<MusicTrack?>(
+      valueListenable: music.currentTrack,
+      builder: (context, current, _) => Scaffold(
       backgroundColor: _dark,
       appBar: AppBar(backgroundColor: _dark, foregroundColor: _gold,
         title: const Text('موسیقی آوای کویر',
           style: TextStyle(color: _gold, fontWeight: FontWeight.bold)),
-        centerTitle: true),
+        centerTitle: true,
+        actions: [IconButton(
+          tooltip: 'موزیک‌ویدیوها',
+          icon: const Icon(Icons.video_library_outlined, color: _gold),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => const MusicVideoScreen(),
+          )),
+        )]),
       body: SafeArea(child: Column(children: [
         Container(
           margin: const EdgeInsets.fromLTRB(15, 8, 15, 13),
@@ -271,6 +285,7 @@ class _MusicScreenState extends State<MusicScreen> {
                   onTap: () => _playTrack(tracks, index));
               })),
       ])),
+    ),
     );
   }
 
