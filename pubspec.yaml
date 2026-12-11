@@ -15,7 +15,7 @@ dependencies:
   flutter_secure_storage: ^10.3.4
   image_picker: 1.1.2
   http: ^1.2.2
-  file_picker: ^8.1.7
+  file_picker: ^10.3.6
   just_audio: ^0.10.5
   just_audio_background: ^0.0.1-beta.17
   video_player: ^2.10.0
