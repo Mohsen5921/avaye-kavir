@@ -376,7 +376,10 @@ class _MusicScreenState extends State<MusicScreen> {
           tooltip: 'موزیک‌ویدیوها',
           icon: const Icon(Icons.video_library_outlined, color: _gold),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => MusicVideoScreen(sessionToken: widget.sessionToken),
+            builder: (_) => MusicVideoScreen(
+              sessionToken: widget.sessionToken,
+              isAdmin: widget.isAdmin,
+            ),
           )),
         )]),
       body: SafeArea(child: Column(children: [
