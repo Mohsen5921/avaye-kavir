@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -144,6 +143,17 @@ class MusicScreen extends StatefulWidget {
 class _MusicScreenState extends State<MusicScreen> {
   MusicPlayback get music => MusicPlayback.instance;
 
+  void _playTrack(List<MusicTrack> tracks, int index) {
+    final task = music.playQueue(tracks, index);
+    setState(() {});
+    task.catchError((_) {});
+  }
+
+  Future<void> _closePlayer() async {
+    await music.close();
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final current = music.currentTrack.value;
@@ -212,7 +222,7 @@ class _MusicScreenState extends State<MusicScreen> {
                   }),
                 IconButton(onPressed: music.next,
                   icon: const Icon(Icons.skip_next_rounded, color: _gold, size: 30)),
-                IconButton(tooltip: 'بستن پلیر', onPressed: music.close,
+                IconButton(tooltip: 'بستن پلیر', onPressed: _closePlayer,
                   icon: const Icon(Icons.close_rounded, color: Colors.white70)),
               ]),
             ] else
@@ -257,8 +267,8 @@ class _MusicScreenState extends State<MusicScreen> {
                       ? const SizedBox(width: 22, height: 22,
                         child: CircularProgressIndicator(strokeWidth: 2, color: _gold))
                       : IconButton(icon: const Icon(Icons.play_circle_fill, color: _gold, size: 30),
-                        onPressed: () => music.playQueue(tracks, index))),
-                  onTap: () => music.playQueue(tracks, index));
+                        onPressed: () => _playTrack(tracks, index))),
+                  onTap: () => _playTrack(tracks, index));
               })),
       ])),
     );
