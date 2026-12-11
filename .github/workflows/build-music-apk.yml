@@ -1,0 +1,58 @@
+name: Build Standalone Avaye Kavir Music APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/standalone-music-app
+    paths:
+      - 'music_app/**'
+      - '.github/workflows/build-music-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate Android Flutter project
+        run: flutter create --project-name avaye_kavir_music --org ir.avayekavir --platforms android build_music
+
+      - name: Copy standalone music source
+        run: |
+          rm -rf build_music/lib
+          cp -r music_app/lib build_music/lib
+          cp music_app/pubspec.yaml build_music/pubspec.yaml
+          mkdir -p build_music/assets/images
+          cp assets/images/logo.png build_music/assets/images/logo.png
+          sed -i 's/android:label="[^"]*"/android:label="موسیقی آوای کویر"/' build_music/android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />' build_music/android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/a\        <service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService" /></intent-filter></service>\n        <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON" /></intent-filter></receiver>' build_music/android/app/src/main/AndroidManifest.xml
+
+      - name: Get packages
+        working-directory: build_music
+        run: flutter pub get
+
+      - name: Analyze Flutter project
+        working-directory: build_music
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        working-directory: build_music
+        run: flutter test
+
+      - name: Build standalone music APK
+        working-directory: build_music
+        run: flutter build apk --release
+
+      - name: Upload standalone music APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: avaye-kavir-music-apk
+          path: build_music/build/app/outputs/flutter-apk/app-release.apk
