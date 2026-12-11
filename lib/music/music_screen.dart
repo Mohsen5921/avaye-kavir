@@ -4,6 +4,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'music_video_screen.dart';
 import 'music_download_cache.dart';
 import 'music_models.dart';
+import 'music_api_service.dart';
 
 const _gold = Color(0xFFFFC247);
 const _dark = Color(0xFF080808);
@@ -131,8 +132,8 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
 }
 
 class MusicScreen extends StatefulWidget {
-  final List<MusicTrack> tracks;
-  const MusicScreen({super.key, this.tracks = const []});
+  final String sessionToken;
+  const MusicScreen({super.key, required this.sessionToken});
   @override
   State<MusicScreen> createState() => _MusicScreenState();
 }
@@ -140,11 +141,26 @@ class MusicScreen extends StatefulWidget {
 class _MusicScreenState extends State<MusicScreen> {
   MusicPlayback get music => MusicPlayback.instance;
   MusicDownloadCache get downloads => MusicDownloadCache.instance;
+  List<MusicTrack> _tracks = [];
+  bool _loadingTracks = true;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
-    downloads.refresh(widget.tracks);
+    _loadTracks();
+  }
+
+  Future<void> _loadTracks() async {
+    try {
+      final tracks = await MusicApiService(sessionToken: widget.sessionToken).fetchTracks();
+      if (!mounted) return;
+      setState(() { _tracks = tracks; _loadingTracks = false; _loadError = null; });
+      await downloads.refresh(_tracks);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _loadingTracks = false; _loadError = error.toString(); });
+    }
   }
 
   Future<void> _downloadTrack(MusicTrack track) async {
@@ -188,7 +204,7 @@ class _MusicScreenState extends State<MusicScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tracks = widget.tracks;
+    final tracks = _tracks;
     return ValueListenableBuilder<MusicTrack?>(
       valueListenable: music.currentTrack,
       builder: (context, current, _) => Scaffold(
@@ -201,7 +217,7 @@ class _MusicScreenState extends State<MusicScreen> {
           tooltip: 'موزیک‌ویدیوها',
           icon: const Icon(Icons.video_library_outlined, color: _gold),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => const MusicVideoScreen(),
+            builder: (_) => MusicVideoScreen(sessionToken: widget.sessionToken),
           )),
         )]),
       body: SafeArea(child: Column(children: [
@@ -277,7 +293,17 @@ class _MusicScreenState extends State<MusicScreen> {
               style: TextStyle(color: _gold, fontSize: 17, fontWeight: FontWeight.bold))),
             Text('${tracks.length} آهنگ', style: const TextStyle(color: Colors.white54, fontSize: 12)),
           ])),
-        Expanded(child: tracks.isEmpty
+        Expanded(child: _loadingTracks
+          ? const Center(child: CircularProgressIndicator(color: _gold))
+          : _loadError != null
+            ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.cloud_off, color: _gold, size: 44),
+                const SizedBox(height: 10),
+                Text('دریافت آرشیو موسیقی ناموفق بود. $_loadError', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+                const SizedBox(height: 12),
+                ElevatedButton(onPressed: _loadTracks, child: const Text('تلاش دوباره')),
+              ])))
+          : tracks.isEmpty
           ? const Center(child: Padding(padding: EdgeInsets.all(28),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.library_music_outlined, color: _gold, size: 52),
