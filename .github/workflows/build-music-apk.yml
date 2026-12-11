@@ -26,8 +26,9 @@ jobs:
 
       - name: Copy standalone music source
         run: |
-          rm -rf build_music/lib
+          rm -rf build_music/lib build_music/test
           cp -r music_app/lib build_music/lib
+          cp -r music_app/test build_music/test
           cp music_app/pubspec.yaml build_music/pubspec.yaml
           mkdir -p build_music/assets/images
           cp assets/images/logo.png build_music/assets/images/logo.png
