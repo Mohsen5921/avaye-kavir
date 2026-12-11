@@ -1,0 +1,30 @@
+name: avaye_kavir_music
+description: اپلیکیشن مستقل موسیقی آوای کویر
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  http: ^1.2.2
+  file_picker: ^10.3.6
+  just_audio: ^0.10.5
+  just_audio_background: ^0.0.1-beta.17
+  video_player: ^2.10.0
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^10.3.4
+  android_intent_plus: ^5.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/logo.png
