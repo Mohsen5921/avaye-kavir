@@ -6,9 +6,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:just_audio_background/just_audio_background.dart';
+import 'music/music_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'ir.avakv.music.playback',
+    androidNotificationChannelName: 'پخش موسیقی آوای کویر',
+    androidNotificationOngoing: true,
+  );
   runApp(const AvayeKavirApp());
 }
 
@@ -536,6 +543,11 @@ class HomeScreen extends StatelessWidget {
 
   static const List<Map<String, dynamic>> items = [
     {
+      'title': 'پخش موسیقی',
+      'subtitle': 'آهنگ‌ها و موزیک‌ویدیوها',
+      'icon': Icons.library_music_rounded,
+    },
+    {
       'title': 'ثبت رزرو جدید',
       'subtitle': 'ثبت اجرای تازه',
       'icon': Icons.add_box_rounded,
@@ -756,6 +768,9 @@ class HomeScreen extends StatelessWidget {
                       final title = item['title'] as String;
                       late final Widget destination;
                       switch (title) {
+                        case 'پخش موسیقی':
+                          destination = const MusicScreen();
+                          break;
                         case 'ثبت رزرو جدید':
                           destination = ReservationFormScreen(
                             token: token,
