@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "ir.avayekavir.avaye_kavir"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
