@@ -133,7 +133,8 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
 
 class MusicScreen extends StatefulWidget {
   final String sessionToken;
-  const MusicScreen({super.key, required this.sessionToken});
+  final bool isAdmin;
+  const MusicScreen({super.key, required this.sessionToken, this.isAdmin = false});
   @override
   State<MusicScreen> createState() => _MusicScreenState();
 }
