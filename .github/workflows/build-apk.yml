@@ -1,8 +1,10 @@
-
 name: Build Avaye Kavir APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/music-app-integration
 
 jobs:
   build:
@@ -19,6 +21,15 @@ jobs:
 
       - name: Get packages
         run: flutter pub get
+
+      - name: Check Dart formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze Flutter project
+        run: flutter analyze
+
+      - name: Run widget tests
+        run: flutter test
 
       - name: Generate App Icon
         run: dart run flutter_launcher_icons
