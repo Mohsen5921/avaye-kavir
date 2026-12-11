@@ -11,11 +11,22 @@ import 'music/music_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'ir.avakv.music.playback',
-    androidNotificationChannelName: 'پخش موسیقی آوای کویر',
-    androidNotificationOngoing: true,
-  );
+
+  // Audio background setup must never prevent the reservation app from opening.
+  // Some Android devices can delay or fail the native audio-service handshake.
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'ir.avakv.music.playback',
+      androidNotificationChannelName: 'پخش موسیقی آوای کویر',
+      androidNotificationOngoing: true,
+    ).timeout(const Duration(seconds: 5));
+  } on TimeoutException {
+    debugPrint('Audio background initialization timed out; starting app anyway.');
+  } catch (error, stackTrace) {
+    debugPrint('Audio background initialization failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+
   runApp(const AvayeKavirApp());
 }
 
