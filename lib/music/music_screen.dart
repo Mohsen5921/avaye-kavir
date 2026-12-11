@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'music_video_screen.dart';
+import 'music_download_cache.dart';
 
 const _gold = Color(0xFFFFC247);
 const _dark = Color(0xFF080808);
@@ -46,11 +47,12 @@ class MusicPlayback {
     currentTrack.value = track;
     loading.value = true;
     try {
-      await player.setAudioSource(AudioSource.uri(
-        Uri.parse(track.audioUrl),
-        tag: MediaItem(id: track.id, title: track.title, artist: track.artist,
-          artUri: track.artworkUrl == null ? null : Uri.tryParse(track.artworkUrl!)),
-      ));
+      final localPath = await MusicDownloadCache.instance.localPath(track.id);
+      final tag = MediaItem(id: track.id, title: track.title, artist: track.artist,
+        artUri: track.artworkUrl == null ? null : Uri.tryParse(track.artworkUrl!));
+      await player.setAudioSource(localPath != null
+        ? AudioSource.file(localPath, tag: tag)
+        : AudioSource.uri(Uri.parse(track.audioUrl), tag: tag));
       await player.play();
     } finally {
       loading.value = false;
@@ -143,6 +145,36 @@ class MusicScreen extends StatefulWidget {
 
 class _MusicScreenState extends State<MusicScreen> {
   MusicPlayback get music => MusicPlayback.instance;
+  MusicDownloadCache get downloads => MusicDownloadCache.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    downloads.refresh(widget.tracks);
+  }
+
+  Future<void> _downloadTrack(MusicTrack track) async {
+    try {
+      await downloads.download(track);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('«${track.title}» برای پخش آفلاین ذخیره شد.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('دانلود انجام نشد: $error')),
+      );
+    }
+  }
+
+  Future<void> _deleteDownload(MusicTrack track) async {
+    await downloads.delete(track);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('نسخه آفلاین حذف شد.')),
+    );
+  }
 
   void _playTrack(List<MusicTrack> tracks, int index) {
     final task = music.playQueue(tracks, index);
@@ -275,13 +307,36 @@ class _MusicScreenState extends State<MusicScreen> {
                   title: Text(track.title, style: TextStyle(color: Colors.white,
                     fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
                   subtitle: Text(track.artist, style: const TextStyle(color: Colors.white54)),
-                  trailing: ValueListenableBuilder<bool>(valueListenable: music.loading,
-                    builder: (context, loading, _) => loading &&
-                      music.currentTrack.value?.id == track.id
-                      ? const SizedBox(width: 22, height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: _gold))
-                      : IconButton(icon: const Icon(Icons.play_circle_fill, color: _gold, size: 30),
-                        onPressed: () => _playTrack(tracks, index))),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    ValueListenableBuilder<Set<String>>(
+                      valueListenable: downloads.downloadedIds,
+                      builder: (context, saved, _) => ValueListenableBuilder<Set<String>>(
+                        valueListenable: downloads.downloadingIds,
+                        builder: (context, busy, _) {
+                          if (busy.contains(track.id)) {
+                            return const SizedBox(width: 38, height: 38,
+                              child: Padding(padding: EdgeInsets.all(10),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: _gold)));
+                          }
+                          final isSaved = saved.contains(track.id);
+                          return IconButton(
+                            tooltip: isSaved ? 'حذف نسخه آفلاین' : 'دانلود برای پخش آفلاین',
+                            icon: Icon(isSaved ? Icons.download_done_rounded : Icons.download_for_offline_outlined,
+                              color: isSaved ? _gold : Colors.white54, size: 22),
+                            onPressed: () => isSaved
+                              ? _deleteDownload(track) : _downloadTrack(track),
+                          );
+                        },
+                      ),
+                    ),
+                    ValueListenableBuilder<bool>(valueListenable: music.loading,
+                      builder: (context, loading, _) => loading &&
+                        music.currentTrack.value?.id == track.id
+                        ? const SizedBox(width: 22, height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: _gold))
+                        : IconButton(icon: const Icon(Icons.play_circle_fill, color: _gold, size: 30),
+                          onPressed: () => _playTrack(tracks, index))),
+                  ]),
                   onTap: () => _playTrack(tracks, index));
               })),
       ])),
