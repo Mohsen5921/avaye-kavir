@@ -32,9 +32,49 @@ jobs:
           cp music_app/pubspec.yaml build_music/pubspec.yaml
           mkdir -p build_music/assets/images
           cp assets/images/logo.png build_music/assets/images/logo.png
-          sed -i 's/android:label="[^"]*"/android:label="موسیقی آوای کویر"/' build_music/android/app/src/main/AndroidManifest.xml
-          sed -i '/<application/i\    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />' build_music/android/app/src/main/AndroidManifest.xml
-          sed -i '/<application/a\        <service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService" /></intent-filter></service>\n        <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON" /></intent-filter></receiver>' build_music/android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          path = Path("build_music/android/app/src/main/AndroidManifest.xml")
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          android = "{http://schemas.android.com/apk/res/android}"
+          tree = ET.parse(path)
+          root = tree.getroot()
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("AndroidManifest.xml has no application element")
+          app.set(android + "label", "موسیقی آوای کویر")
+          for permission in (
+              "android.permission.INTERNET",
+              "android.permission.WAKE_LOCK",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+          ):
+              if not any(x.get(android + "name") == permission for x in root.findall("uses-permission")):
+                  ET.SubElement(root, "uses-permission", {android + "name": permission})
+          service_name = "com.ryanheise.audioservice.AudioService"
+          if not any(x.get(android + "name") == service_name for x in app.findall("service")):
+              service = ET.SubElement(app, "service", {
+                  android + "name": service_name,
+                  android + "foregroundServiceType": "mediaPlayback",
+                  android + "exported": "true",
+              })
+              ET.SubElement(ET.SubElement(service, "intent-filter"), "action", {
+                  android + "name": "android.media.browse.MediaBrowserService"
+              })
+          receiver_name = "com.ryanheise.audioservice.MediaButtonReceiver"
+          if not any(x.get(android + "name") == receiver_name for x in app.findall("receiver")):
+              receiver = ET.SubElement(app, "receiver", {
+                  android + "name": receiver_name,
+                  android + "exported": "true",
+              })
+              ET.SubElement(ET.SubElement(receiver, "intent-filter"), "action", {
+                  android + "name": "android.intent.action.MEDIA_BUTTON"
+              })
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          ET.parse(path)
+          print("AndroidManifest.xml is valid")
+          PY
 
       - name: Get packages
         working-directory: build_music
