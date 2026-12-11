@@ -774,7 +774,7 @@ class HomeScreen extends StatelessWidget {
                       late final Widget destination;
                       switch (title) {
                         case 'پخش موسیقی':
-                          destination = const MusicScreen();
+                          destination = MusicScreen(sessionToken: token);
                           break;
                         case 'ثبت رزرو جدید':
                           destination = ReservationFormScreen(
