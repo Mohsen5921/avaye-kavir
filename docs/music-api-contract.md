@@ -1,92 +1,63 @@
-# قرارداد API کتابخانه موسیقی آوای کویر
+# قرارداد واقعی API کتابخانه موسیقی آوای کویر
 
-این سند قرارداد پیشنهادی برای اتصال اپ Flutter به پنل مدیریت و سرور فعلی است.
-تا وقتی endpointهای زیر روی هاست نصب نشده‌اند، اپ نباید وانمود کند که آرشیو آنلاین فعال است.
+این قرارداد با کد فعلی Flutter و بسته PHP موسیقی هماهنگ شده است.
+
+## نشانی‌ها
+
+- ریشه API: `https://avakv.ir/music/api`
+- فهرست آهنگ‌ها و خوانندگان: `GET /tracks.php`
+- مدیریت آهنگ: `POST /tracks.php`
+- فهرست موزیک‌ویدیوها: `GET /videos.php`
+- مدیریت موزیک‌ویدیو: `POST /videos.php`
 
 ## احراز هویت
-همه درخواست‌های مدیریتی باید از توکن نشست فعلی استفاده کنند:
 
-`Authorization: Bearer <token>`
-`Accept: application/json`
+درخواست‌های مدیریتی باید توکن نشست برنامه رزرو آوای کویر را ارسال کنند:
 
-## فهرست آهنگ‌ها
-`GET /music/tracks.php`
+`Authorization: Bearer <session-token>`
 
-پاسخ موفق:
-```json
-{
-  "success": true,
-  "tracks": [
-    {
-      "id": "track-001",
-      "title": "نام آهنگ",
-      "artist": "آوای کویر",
-      "audio_url": "https://example.com/audio/song.mp3",
-      "artwork_url": "https://example.com/images/cover.jpg"
-    }
-  ]
-}
-```
+سرور موسیقی نقش مدیر را با API نشست برنامه رزرو بررسی می‌کند. کنترل نمایشی دکمه‌ها در Flutter به‌تنهایی مجوز محسوب نمی‌شود.
 
-## مدیریت آهنگ (فقط مدیر)
-`POST /music/tracks.php`
+## فهرست آهنگ‌ها و خوانندگان
 
-بدنه:
-```json
-{
-  "action": "create",
-  "title": "نام آهنگ",
-  "artist": "آوای کویر",
-  "audio_url": "https://example.com/audio/song.mp3",
-  "artwork_url": "https://example.com/images/cover.jpg"
-}
-```
+`GET /tracks.php`
 
-برای حذف:
-```json
-{ "action": "delete", "id": "track-001" }
-```
+پاسخ شامل `success`، آرایه `tracks` و آرایه `artists` است. هر آهنگ شامل `id`، `title`، `artist`، `audio_url`، `artwork_url` و اطلاعات دانلود است. هر خواننده شامل `id` و `name` است.
 
-## فهرست موزیک‌ویدیوها
-`GET /music/videos.php`
+## افزودن و حذف آهنگ (فقط مدیر)
 
-پاسخ موفق:
-```json
-{
-  "success": true,
-  "videos": [
-    {
-      "id": "video-001",
-      "title": "نام موزیک‌ویدیو",
-      "artist": "آوای کویر",
-      "video_url": "https://example.com/video/music.mp4",
-      "thumbnail_url": "https://example.com/images/video-cover.jpg"
-    }
-  ]
-}
-```
+برای افزودن، درخواست `multipart/form-data` به `POST /tracks.php` ارسال شود:
 
-## مدیریت موزیک‌ویدیو (فقط مدیر)
-`POST /music/videos.php`
+- `action=create`
+- `title`
+- `artist_id`
+- `download_enabled` با مقدار 1 یا 0
+- `audio_file` فایل MP3 (اجباری)
+- `cover_file` تصویر کاور (اختیاری)
 
-بدنه ایجاد:
-```json
-{
-  "action": "create",
-  "title": "نام موزیک‌ویدیو",
-  "artist": "آوای کویر",
-  "video_url": "https://example.com/video/music.mp4",
-  "thumbnail_url": "https://example.com/images/video-cover.jpg"
-}
-```
+برای حذف، درخواست POST با فیلدهای `action=delete` و `id` ارسال شود.
 
-## الزامات امنیت و فایل
-- نقش مدیر باید در سمت سرور بررسی شود؛ مخفی‌کردن دکمه در اپ کافی نیست.
-- لینک فایل‌ها باید HTTPS و از دامنه‌های مجاز باشند.
-- فایل‌های ارسالی باید از نظر پسوند، MIME، حجم و نام فایل اعتبارسنجی شوند.
-- حذف رکورد نباید فایل‌های دیگر را حذف کند.
-- پاسخ خطا باید JSON با `success: false` و `message` باشد.
-- فایل‌های MP3 و MP4 باید از URL مستقیم قابل پخش باشند و سرور از درخواست‌های Range برای seek پشتیبانی کند.
+## فهرست و مدیریت موزیک‌ویدیوها
 
-## وضعیت فعلی
-این سند فقط قرارداد اتصال است؛ endpointهای PHP و دیتابیس هنوز در مخزن Flutter موجود نیستند و باید روی هاست API نصب شوند. قبل از آن، اتصال واقعی اپ و پنل به آرشیو قابل آزمایش نیست.
+`GET /videos.php` آرایه `videos` را برمی‌گرداند. هر ویدیو شامل `id`، `title`، `video_url` و `thumbnail_url` است.
+
+برای افزودن، درخواست `multipart/form-data` به `POST /videos.php` ارسال شود:
+
+- `action=create`
+- `title`
+- `video_file` فایل MP4 (اجباری)
+- `thumbnail_file` تصویر بندانگشتی (اختیاری)
+
+برای حذف، درخواست POST با فیلدهای `action=delete` و `id` ارسال شود.
+
+## الزامات امنیت و میزبانی
+
+- فایل‌های صوتی، ویدیویی و تصاویر در پوشه‌های محدودشده زیر `/music/uploads` ذخیره می‌شوند.
+- سرور پسوند، MIME، حجم و ساختار ابتدایی فایل را اعتبارسنجی می‌کند و نام تصادفی می‌سازد.
+- آدرس رسانه فقط از HTTPS و مسیرهای مجاز دامنه `avakv.ir` پذیرفته می‌شود.
+- پاسخ‌های API با JSON و فیلد `success` ارائه می‌شوند.
+- برای پخش و جابه‌جایی در فایل ویدیو/صوت، وب‌سرور باید درخواست‌های HTTP Range را پشتیبانی کند.
+
+## وضعیت استقرار
+
+کد Flutter به مسیر `/music/api` متصل شده است. این موضوع به معنی نصب قطعی فایل‌های PHP روی هاست نیست. تا زمان پشتیبان‌گیری از API فعلی، استقرار فایل‌های جدید و آزمایش GET/POST روی هاست انجام‌شده تلقی نمی‌شود.
