@@ -53,7 +53,12 @@ class AvayeKavirApp extends StatelessWidget {
       ),
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
-        child: child!,
+        child: Column(
+          children: [
+            Expanded(child: child ?? const SizedBox.shrink()),
+            const GlobalMusicMiniPlayer(),
+          ],
+        ),
       ),
       home: const SessionGate(),
     );
