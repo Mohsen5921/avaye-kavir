@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:video_player/video_player.dart';
 
 import 'music_api_service.dart';
@@ -10,7 +11,8 @@ const _videoPanel = Color(0xFF191613);
 
 class MusicVideoScreen extends StatefulWidget {
   final String sessionToken;
-  const MusicVideoScreen({super.key, required this.sessionToken});
+  final bool isAdmin;
+  const MusicVideoScreen({super.key, required this.sessionToken, this.isAdmin = false});
 
   @override
   State<MusicVideoScreen> createState() => _MusicVideoScreenState();
@@ -50,6 +52,124 @@ class _MusicVideoScreenState extends State<MusicVideoScreen> {
     }
   }
 
+  Future<void> _addVideo() async {
+    final titleController = TextEditingController();
+    String? videoPath;
+    String? thumbnailPath;
+    bool uploading = false;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          backgroundColor: _videoPanel,
+          title: const Text('افزودن موزیک‌ویدیو', style: TextStyle(color: _videoGold)),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: titleController,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'عنوان ویدیو',
+                  labelStyle: TextStyle(color: Colors.white70),
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: uploading ? null : () async {
+                  final result = await FilePicker.platform.pickFiles(
+                    type: FileType.video,
+                  );
+                  if (result != null && result.files.single.path != null) {
+                    refresh(() => videoPath = result.files.single.path);
+                  }
+                },
+                icon: const Icon(Icons.video_file, color: _videoGold),
+                label: Text(videoPath == null ? 'انتخاب فایل ویدیو' : 'ویدیو انتخاب شد'),
+              ),
+              OutlinedButton.icon(
+                onPressed: uploading ? null : () async {
+                  final result = await FilePicker.platform.pickFiles(type: FileType.image);
+                  if (result != null && result.files.single.path != null) {
+                    refresh(() => thumbnailPath = result.files.single.path);
+                  }
+                },
+                icon: const Icon(Icons.image_outlined, color: _videoGold),
+                label: Text(thumbnailPath == null ? 'تصویر بندانگشتی (اختیاری)' : 'تصویر انتخاب شد'),
+              ),
+              if (uploading) const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: CircularProgressIndicator(color: _videoGold),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: uploading ? null : () => Navigator.pop(dialogContext, false),
+              child: const Text('انصراف'),
+            ),
+            ElevatedButton(
+              onPressed: uploading ? null : () async {
+                if (titleController.text.trim().isEmpty || videoPath == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('عنوان و فایل ویدیو را انتخاب کنید.')),
+                  );
+                  return;
+                }
+                refresh(() => uploading = true);
+                try {
+                  await MusicApiService(sessionToken: widget.sessionToken).uploadVideo(
+                    title: titleController.text.trim(),
+                    videoPath: videoPath!,
+                    thumbnailPath: thumbnailPath,
+                  );
+                  if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+                } catch (error) {
+                  refresh(() => uploading = false);
+                  if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(content: Text('بارگذاری ویدیو ناموفق بود: $error')),
+                  );
+                }
+              },
+              child: const Text('بارگذاری ویدیو'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleController.dispose();
+    if (accepted == true && mounted) {
+      await _loadVideos();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ویدیو با موفقیت اضافه شد.')),
+      );
+    }
+  }
+
+  Future<void> _deleteVideo(MusicVideo video) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _videoPanel,
+        title: const Text('حذف ویدیو', style: TextStyle(color: _videoGold)),
+        content: Text('«${video.title}» حذف شود؟', style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('انصراف')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await MusicApiService(sessionToken: widget.sessionToken).deleteVideo(video.id);
+      await _loadVideos();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('حذف ویدیو ناموفق بود: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: _videoDark,
@@ -57,6 +177,13 @@ class _MusicVideoScreenState extends State<MusicVideoScreen> {
       backgroundColor: _videoDark,
       foregroundColor: _videoGold,
       centerTitle: true,
+      actions: [
+        if (widget.isAdmin) IconButton(
+          tooltip: 'افزودن ویدیو',
+          onPressed: _addVideo,
+          icon: const Icon(Icons.add_circle_outline, color: _videoGold),
+        ),
+      ],
       title: const Text(
         'موزیک‌ویدیوهای آوای کویر',
         style: TextStyle(color: _videoGold, fontWeight: FontWeight.bold),
@@ -202,6 +329,11 @@ class _MusicVideoScreenState extends State<MusicVideoScreen> {
                                       ),
                                     ],
                                   ),
+                                ),
+                                if (widget.isAdmin) IconButton(
+                                  tooltip: 'حذف ویدیو',
+                                  onPressed: () => _deleteVideo(video),
+                                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
                                 ),
                                 const Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 12),
