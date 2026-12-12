@@ -24,6 +24,21 @@ jobs:
       - name: Generate Android Flutter project
         run: flutter create --project-name avaye_kavir_music --org ir.avayekavir --platforms android build_music
 
+      - name: Set unique Android application ID
+        working-directory: build_music
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path("android/app/build.gradle.kts")
+          content = path.read_text()
+          content, count = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "ir.avayekavir.musicplayer"', content, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Android application ID")
+          path.write_text(content)
+          print("Android application ID set to ir.avayekavir.musicplayer")
+          PY
+
       - name: Copy standalone music source
         run: |
           rm -rf build_music/lib build_music/test
