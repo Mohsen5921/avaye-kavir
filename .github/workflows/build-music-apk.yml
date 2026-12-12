@@ -114,3 +114,5 @@ jobs:
           path: build_music/build/app/outputs/flutter-apk/app-release.apk
 
 # Rebuild after startup initialization safety fix.
+
+# Rebuild with hamburger menu navigation.
