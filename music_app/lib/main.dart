@@ -4,7 +4,6 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
-import 'package:just_audio_background/just_audio_background.dart';
 
 import 'music/music_screen.dart';
 
@@ -17,18 +16,6 @@ const _reservationLogin = 'https://avakv.ir/avaye-kavir-api/login.php';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Audio notification setup must never prevent the app's first screen from opening.
-  try {
-    await JustAudioBackground.init(
-      androidNotificationChannelId: 'ir.avayekavir.music.playback',
-      androidNotificationChannelName: 'پخش موسیقی آوای کویر',
-      androidNotificationOngoing: true,
-    ).timeout(const Duration(seconds: 8));
-  } catch (error, stackTrace) {
-    debugPrint('Audio background initialization skipped: $error');
-    debugPrintStack(stackTrace: stackTrace);
-  }
 
   runApp(const AvayeKavirMusicApp());
 }
