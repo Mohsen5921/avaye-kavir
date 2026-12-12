@@ -214,47 +214,11 @@ class _MusicHomeState extends State<MusicHome> {
         key: ValueKey(_token ?? 'public-music'),
         sessionToken: _token ?? '',
         isAdmin: _isAdmin,
+        onOpenReservations: _openReservations,
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: const SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const GlobalMusicMiniPlayer(),
-            Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          decoration: const BoxDecoration(
-            color: Color(0xFF14110D),
-            border: Border(top: BorderSide(color: Color(0x55FFC247))),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _openReservations,
-                  icon: const Icon(Icons.calendar_month_rounded),
-                  label: const Text('رزرو مراسم'),
-                  style: OutlinedButton.styleFrom(foregroundColor: _gold, side: const BorderSide(color: _gold)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              if (_isAdmin)
-                IconButton(
-                  tooltip: 'خروج مدیر',
-                  onPressed: _logoutManager,
-                  icon: const Icon(Icons.logout_rounded, color: Colors.white70),
-                )
-              else
-                IconButton(
-                  tooltip: 'ورود مدیر',
-                  onPressed: _managerLogin,
-                  icon: const Icon(Icons.admin_panel_settings_outlined, color: _gold),
-                ),
-            ],
-          ),
-          ),
-          ],
-        ),
+        child: GlobalMusicMiniPlayer(),
       ),
     );
   }
