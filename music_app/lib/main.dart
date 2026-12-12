@@ -17,11 +17,19 @@ const _reservationLogin = 'https://avakv.ir/avaye-kavir-api/login.php';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'ir.avayekavir.music.playback',
-    androidNotificationChannelName: 'پخش موسیقی آوای کویر',
-    androidNotificationOngoing: true,
-  );
+
+  // Audio notification setup must never prevent the app's first screen from opening.
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'ir.avayekavir.music.playback',
+      androidNotificationChannelName: 'پخش موسیقی آوای کویر',
+      androidNotificationOngoing: true,
+    ).timeout(const Duration(seconds: 8));
+  } catch (error, stackTrace) {
+    debugPrint('Audio background initialization skipped: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+
   runApp(const AvayeKavirMusicApp());
 }
 
@@ -81,11 +89,18 @@ class _MusicHomeState extends State<MusicHome> {
           _user = Map<String, dynamic>.from(decoded);
         }
       }
-    } catch (_) {
-      await _storage.delete(key: _tokenKey);
-      await _storage.delete(key: _userKey);
+    } catch (error) {
+      debugPrint('Could not restore manager session: $error');
+      // A damaged or unavailable secure-storage entry must not block startup.
+      try {
+        await _storage.delete(key: _tokenKey);
+        await _storage.delete(key: _userKey);
+      } catch (deleteError) {
+        debugPrint('Could not clear stored manager session: $deleteError');
+      }
+    } finally {
+      if (mounted) setState(() => _checkingSession = false);
     }
-    if (mounted) setState(() => _checkingSession = false);
   }
 
   Future<void> _managerLogin() async {
