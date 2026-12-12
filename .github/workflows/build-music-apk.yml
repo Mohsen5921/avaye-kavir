@@ -116,3 +116,5 @@ jobs:
 # Rebuild after startup initialization safety fix.
 
 # Rebuild with hamburger menu navigation.
+
+# Rebuild after correcting Android launcher intent parameter.
