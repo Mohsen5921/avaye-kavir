@@ -32,7 +32,7 @@ jobs:
           import re
           path = Path("android/app/build.gradle.kts")
           content = path.read_text()
-          content, count = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "ir.avayekavir.musicplayer"', content, count=1)
+          content, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "ir.avayekavir.musicplayer"', content, count=1)
           if count != 1:
               raise SystemExit("Could not set Android application ID")
           path.write_text(content)
