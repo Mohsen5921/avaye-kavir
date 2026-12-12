@@ -187,7 +187,7 @@ class _MusicHomeState extends State<MusicHome> {
       const intent = AndroidIntent(
         action: 'android.intent.action.MAIN',
         category: 'android.intent.category.LAUNCHER',
-        package: 'ir.avayekavir.avaye_kavir',
+        componentName: 'ir.avayekavir.avaye_kavir.MainActivity',
       );
       await intent.launch();
     } catch (_) {
