@@ -97,3 +97,5 @@ jobs:
         with:
           name: avaye-kavir-music-apk
           path: build_music/build/app/outputs/flutter-apk/app-release.apk
+
+# Rebuild after startup initialization safety fix.
