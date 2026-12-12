@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'music_video_screen.dart';
 import 'music_download_cache.dart';
 import 'music_models.dart';
@@ -44,11 +43,9 @@ class MusicPlayback {
     loading.value = true;
     try {
       final localPath = await MusicDownloadCache.instance.localPath(track.id);
-      final tag = MediaItem(id: track.id, title: track.title, artist: track.artist,
-        artUri: track.artworkUrl == null ? null : Uri.tryParse(track.artworkUrl!));
       await player.setAudioSource(localPath != null
-        ? AudioSource.file(localPath, tag: tag)
-        : AudioSource.uri(Uri.parse(track.audioUrl), tag: tag));
+        ? AudioSource.file(localPath)
+        : AudioSource.uri(Uri.parse(track.audioUrl)));
       await player.play();
     } finally {
       loading.value = false;
