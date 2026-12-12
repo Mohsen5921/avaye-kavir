@@ -132,7 +132,8 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
 class MusicScreen extends StatefulWidget {
   final String sessionToken;
   final bool isAdmin;
-  const MusicScreen({super.key, required this.sessionToken, this.isAdmin = false});
+  final VoidCallback? onOpenReservations;
+  const MusicScreen({super.key, required this.sessionToken, this.isAdmin = false, this.onOpenReservations});
   @override
   State<MusicScreen> createState() => _MusicScreenState();
 }
@@ -142,6 +143,7 @@ class _MusicScreenState extends State<MusicScreen> {
   MusicDownloadCache get downloads => MusicDownloadCache.instance;
   List<MusicTrack> _tracks = [];
   bool _loadingTracks = true;
+  bool _showDownloads = false;
   String? _loadError;
 
   @override
@@ -359,7 +361,35 @@ class _MusicScreenState extends State<MusicScreen> {
       valueListenable: music.currentTrack,
       builder: (context, current, _) => Scaffold(
       backgroundColor: _dark,
+      drawer: Drawer(
+        backgroundColor: _panel,
+        child: SafeArea(child: Column(children: [
+          Container(width: double.infinity, padding: const EdgeInsets.fromLTRB(20, 28, 20, 22),
+            decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF49331B), _panel], begin: Alignment.topRight, end: Alignment.bottomLeft)),
+            child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.graphic_eq_rounded, color: _gold, size: 42), SizedBox(height: 10),
+              Text('آوای کویر', style: TextStyle(color: _gold, fontSize: 22, fontWeight: FontWeight.bold)),
+              Text('موسیقی و امکانات گروه', style: TextStyle(color: Colors.white60)),
+            ])),
+          const SizedBox(height: 8),
+          ListTile(leading: const Icon(Icons.home_rounded, color: _gold), title: const Text('خانه'),
+            selected: !_showDownloads, selectedTileColor: const Color(0x3349A3F5),
+            onTap: () { setState(() => _showDownloads = false); Navigator.pop(context); }),
+          ListTile(leading: const Icon(Icons.library_music_rounded, color: _gold), title: const Text('همه آهنگ‌ها'),
+            onTap: () { setState(() => _showDownloads = false); Navigator.pop(context); }),
+          ListTile(leading: const Icon(Icons.video_library_rounded, color: _gold), title: const Text('موزیک‌ویدئوها'),
+            onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => MusicVideoScreen(sessionToken: widget.sessionToken, isAdmin: widget.isAdmin))); }),
+          ListTile(leading: const Icon(Icons.download_for_offline_rounded, color: _gold), title: const Text('دانلودهای من'),
+            onTap: () { setState(() => _showDownloads = true); Navigator.pop(context); }),
+          const Divider(color: Colors.white24),
+          ListTile(leading: const Icon(Icons.event_available_rounded, color: _gold), title: const Text('رزرو مراسم'),
+            onTap: () { Navigator.pop(context); widget.onOpenReservations?.call(); }),
+          const Spacer(),
+          const Padding(padding: EdgeInsets.all(14), child: Text('موسیقی آوای کویر', style: TextStyle(color: Colors.white38, fontSize: 11))),
+        ])),
+      ),
       appBar: AppBar(backgroundColor: _dark, foregroundColor: _gold,
+        leading: Builder(builder: (context) => IconButton(tooltip: 'منو', icon: const Icon(Icons.menu_rounded, color: _gold), onPressed: () => Scaffold.of(context).openDrawer())),
         title: const Text('موسیقی آوای کویر',
           style: TextStyle(color: _gold, fontWeight: FontWeight.bold)),
         centerTitle: true,
@@ -448,7 +478,7 @@ class _MusicScreenState extends State<MusicScreen> {
         ),
         Padding(padding: const EdgeInsets.fromLTRB(17, 0, 17, 9),
           child: Row(children: [
-            const Expanded(child: Text('فهرست آهنگ‌ها',
+            Expanded(child: Text(_showDownloads ? 'دانلودهای من' : 'فهرست آهنگ‌ها',
               style: TextStyle(color: _gold, fontSize: 17, fontWeight: FontWeight.bold))),
             Text('${tracks.length} آهنگ', style: const TextStyle(color: Colors.white54, fontSize: 12)),
           ])),
@@ -462,22 +492,13 @@ class _MusicScreenState extends State<MusicScreen> {
                 const SizedBox(height: 12),
                 ElevatedButton(onPressed: _loadTracks, child: const Text('تلاش دوباره')),
               ])))
-          : tracks.isEmpty
-          ? const Center(child: Padding(padding: EdgeInsets.all(28),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.library_music_outlined, color: _gold, size: 52),
-                SizedBox(height: 13),
-                Text('کتابخانه آماده دریافت آهنگ‌هاست', textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-                SizedBox(height: 7),
-                Text('وقتی فایل‌های MP3 را فرستادی، آن‌ها را به این فهرست اضافه می‌کنیم.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white54, height: 1.6)),
-              ])))
-          : ListView.separated(itemCount: tracks.length,
+          : (_showDownloads ? tracks.where((track) => downloads.downloadedIds.value.contains(track.id)).toList() : tracks).isEmpty
+          ? Center(child: Padding(padding: const EdgeInsets.all(28), child: Text(_showDownloads ? 'هنوز آهنگی دانلود نکرده‌ای.' : 'کتابخانه آماده دریافت آهنگ‌هاست', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
+          : ListView.separated(itemCount: (_showDownloads ? tracks.where((track) => downloads.downloadedIds.value.contains(track.id)).toList() : tracks).length,
               separatorBuilder: (_, __) => const Divider(color: Colors.white12, height: 1),
               itemBuilder: (context, index) {
-                final track = tracks[index];
+                final visibleTracks = _showDownloads ? tracks.where((track) => downloads.downloadedIds.value.contains(track.id)).toList() : tracks;
+                final track = visibleTracks[index];
                 final selected = current?.id == track.id;
                 return ListTile(
                   leading: CircleAvatar(backgroundColor: _panel,
@@ -519,7 +540,7 @@ class _MusicScreenState extends State<MusicScreen> {
                         ? const SizedBox(width: 22, height: 22,
                           child: CircularProgressIndicator(strokeWidth: 2, color: _gold))
                         : IconButton(icon: const Icon(Icons.play_circle_fill, color: _gold, size: 30),
-                          onPressed: () => _playTrack(tracks, index))),
+                          onPressed: () => _playTrack(visibleTracks, index))),
                   ]),
                   onTap: () => _playTrack(tracks, index));
               })),
